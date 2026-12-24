@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, Phone, ShieldCheck } from 'lucide-react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, doc, getDoc, limit, onSnapshot, query } from 'firebase/firestore';
@@ -20,17 +20,39 @@ import { AdBannerData, CloudClinic, mapAdBannerDoc, mapClinicDoc, mapLabDoc } fr
 import { useLanguage } from './lib/i18n';
 import { Header } from './components/Header';
 import { BookView } from './components/BookView';
-import { MyTokensView } from './components/MyTokensView';
-import { DoctorPanel } from './components/DoctorPanel';
-import { ClinicsView } from './components/ClinicsView';
-import { LabsView } from './components/LabsView';
-import { LabReportAlertWatcher } from './components/LabReportAlertWatcher';
-import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { AuthModal } from './components/modals/AuthModal';
 import { ADMIN_SUPPORT_EMAIL, ADMIN_SUPPORT_PHONE } from './components/ui/AdminContactCard';
 import { ToastContainer, ToastItem } from './components/ui/Modal';
+
+const MyTokensView = lazy(() =>
+  import('./components/MyTokensView').then((m) => ({ default: m.MyTokensView }))
+);
+const DoctorPanel = lazy(() =>
+  import('./components/DoctorPanel').then((m) => ({ default: m.DoctorPanel }))
+);
+const ClinicsView = lazy(() =>
+  import('./components/ClinicsView').then((m) => ({ default: m.ClinicsView }))
+);
+const LabsView = lazy(() =>
+  import('./components/LabsView').then((m) => ({ default: m.LabsView }))
+);
+const PrivacyPolicyView = lazy(() =>
+  import('./components/PrivacyPolicyView').then((m) => ({ default: m.PrivacyPolicyView }))
+);
+const AuthModal = lazy(() =>
+  import('./components/modals/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const LabReportAlertWatcher = lazy(() =>
+  import('./components/LabReportAlertWatcher').then((m) => ({ default: m.LabReportAlertWatcher }))
+);
+
+const TabFallback = () => (
+  <div className="card-3d rounded-2xl p-8">
+    <div className="h-6 w-40 animate-pulse rounded bg-[#e6f0f0] dark:bg-[#1f3436]" />
+    <div className="mt-4 h-10 w-full animate-pulse rounded bg-[#edf4f4] dark:bg-[#192b2d]" />
+  </div>
+);
 
 export default function App() {
   const { t } = useLanguage();
@@ -396,68 +418,70 @@ export default function App() {
               </>
             )}
 
-            {tab === 'my' && (
-              <MyTokensView
-                db={baseDb}
-                patientReports={patientReports}
-                user={user}
-                onSignIn={handleSignIn}
-                onSignOut={handleSignOut}
-                onToast={showToast}
-              />
-            )}
+            <Suspense fallback={<TabFallback />}>
+              {tab === 'my' && (
+                <MyTokensView
+                  db={baseDb}
+                  patientReports={patientReports}
+                  user={user}
+                  onSignIn={handleSignIn}
+                  onSignOut={handleSignOut}
+                  onToast={showToast}
+                />
+              )}
 
-            {tab === 'doc' && (
-              <DoctorPanel
-                baseDb={baseDb}
-                cloudClinics={cloudClinics}
-                labs={cloudLabs}
-                user={user}
-                isAdmin={isAdmin}
-                preselectedClinicId={preselectedClinicId}
-                onSignIn={handleSignIn}
-                onSignOut={handleSignOut}
-                onToast={showToast}
-              />
-            )}
+              {tab === 'doc' && (
+                <DoctorPanel
+                  baseDb={baseDb}
+                  cloudClinics={cloudClinics}
+                  labs={cloudLabs}
+                  user={user}
+                  isAdmin={isAdmin}
+                  preselectedClinicId={preselectedClinicId}
+                  onSignIn={handleSignIn}
+                  onSignOut={handleSignOut}
+                  onToast={showToast}
+                />
+              )}
 
-            {tab === 'clinics' && (
-              <ClinicsView
-                db={baseDb}
-                cloudClinics={cloudClinics}
-                user={user}
-                isAdmin={isAdmin}
-                onSignIn={handleSignIn}
-                onAdminSignIn={handleAdminAccessSignIn}
-                onBookClinic={(id) => {
-                  setSelectedClinicId(id);
-                  handleSelectTab('book');
-                }}
-                onStaffLoginClinic={(id) => {
-                  setPreselectedClinicId(id);
-                  handleSelectTab('doc');
-                }}
-                onToast={showToast}
-              />
-            )}
+              {tab === 'clinics' && (
+                <ClinicsView
+                  db={baseDb}
+                  cloudClinics={cloudClinics}
+                  user={user}
+                  isAdmin={isAdmin}
+                  onSignIn={handleSignIn}
+                  onAdminSignIn={handleAdminAccessSignIn}
+                  onBookClinic={(id) => {
+                    setSelectedClinicId(id);
+                    handleSelectTab('book');
+                  }}
+                  onStaffLoginClinic={(id) => {
+                    setPreselectedClinicId(id);
+                    handleSelectTab('doc');
+                  }}
+                  onToast={showToast}
+                />
+              )}
 
-            {tab === 'labs' && (
-              <LabsView
-                labs={cloudLabs}
-                clinics={cloudClinics}
-                patientReports={patientReports}
-                user={user}
-                isAdmin={isAdmin}
-                onSignIn={handleSignIn}
-                onAdminSignIn={handleAdminAccessSignIn}
-                onGoToMyReports={() => handleSelectTab('my')}
-                onToast={showToast}
-              />
-            )}
+              {tab === 'labs' && (
+                <LabsView
+                  labs={cloudLabs}
+                  clinics={cloudClinics}
+                  patientReports={patientReports}
+                  user={user}
+                  isAdmin={isAdmin}
+                  onSignIn={handleSignIn}
+                  onAdminSignIn={handleAdminAccessSignIn}
+                  onGoToMyReports={() => handleSelectTab('my')}
+                  onToast={showToast}
+                />
+              )}
 
-            {tab === 'privacy' && (
-              <PrivacyPolicyView onBack={() => handleSelectTab('book')} />
-            )}
+              {tab === 'privacy' && (
+                <PrivacyPolicyView onBack={() => handleSelectTab('book')} />
+              )}
+            </Suspense>
           </>
         )}
       </main>
@@ -510,19 +534,27 @@ export default function App() {
         </div>
       </footer>
 
-      <AuthModal
-        open={authModalOpen}
-        onClose={handleAuthClose}
-        onAuthenticated={handleAuthenticated}
-        onAdminSignIn={handleAdminSignIn}
-        adminPrompt={authAdminMode}
-      />
+      {authModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            open={authModalOpen}
+            onClose={handleAuthClose}
+            onAuthenticated={handleAuthenticated}
+            onAdminSignIn={handleAdminSignIn}
+            adminPrompt={authAdminMode}
+          />
+        </Suspense>
+      )}
 
-      <LabReportAlertWatcher
-        user={user}
-        clinics={cloudClinics}
-        onReportsChange={setPatientReports}
-      />
+      {user && (
+        <Suspense fallback={null}>
+          <LabReportAlertWatcher
+            user={user}
+            clinics={cloudClinics}
+            onReportsChange={setPatientReports}
+          />
+        </Suspense>
+      )}
 
       <OfflineIndicator />
 

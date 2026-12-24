@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { LogOut } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
@@ -50,19 +50,58 @@ import {
   updateStockItemCloud,
   updateTokenStatusCloud,
 } from '../lib/firestoreApi';
-import { QueueTab } from './doctor/QueueTab';
-import { HistoryTab, PatientsTab } from './doctor/PatientsAndHistoryTabs';
-import { StockTab } from './doctor/StockTab';
-import { PaymentsTab } from './doctor/PaymentsTab';
-import { HolidaysTab } from './doctor/HolidaysTab';
-import { SettingsTab, StaffTab } from './doctor/StaffAndSettingsTabs';
-import { TiedLabsTab } from './doctor/TiedLabsTab';
-import { RecordDraftContext, RecordFormModal } from './modals/RecordFormModal';
-import { MarkUnpaidModal, ReceivePayModal } from './modals/ReceivePayModal';
-import { RefundPayModal } from './modals/RefundPayModal';
-import { UpiRenewModal } from './modals/UpiRenewModal';
+import type { RecordDraftContext } from './modals/RecordFormModal';
+import type { SendLabTestContext } from './modals/SendLabTestModal';
 import { AdminContactCard } from './ui/AdminContactCard';
-import { SendLabTestContext, SendLabTestModal } from './modals/SendLabTestModal';
+
+const QueueTab = lazy(() => import('./doctor/QueueTab').then((m) => ({ default: m.QueueTab })));
+const PatientsTab = lazy(() =>
+  import('./doctor/PatientsAndHistoryTabs').then((m) => ({ default: m.PatientsTab }))
+);
+const HistoryTab = lazy(() =>
+  import('./doctor/PatientsAndHistoryTabs').then((m) => ({ default: m.HistoryTab }))
+);
+const StockTab = lazy(() => import('./doctor/StockTab').then((m) => ({ default: m.StockTab })));
+const PaymentsTab = lazy(() =>
+  import('./doctor/PaymentsTab').then((m) => ({ default: m.PaymentsTab }))
+);
+const HolidaysTab = lazy(() =>
+  import('./doctor/HolidaysTab').then((m) => ({ default: m.HolidaysTab }))
+);
+const StaffTab = lazy(() =>
+  import('./doctor/StaffAndSettingsTabs').then((m) => ({ default: m.StaffTab }))
+);
+const SettingsTab = lazy(() =>
+  import('./doctor/StaffAndSettingsTabs').then((m) => ({ default: m.SettingsTab }))
+);
+const TiedLabsTab = lazy(() =>
+  import('./doctor/TiedLabsTab').then((m) => ({ default: m.TiedLabsTab }))
+);
+const RecordFormModal = lazy(() =>
+  import('./modals/RecordFormModal').then((m) => ({ default: m.RecordFormModal }))
+);
+const ReceivePayModal = lazy(() =>
+  import('./modals/ReceivePayModal').then((m) => ({ default: m.ReceivePayModal }))
+);
+const MarkUnpaidModal = lazy(() =>
+  import('./modals/ReceivePayModal').then((m) => ({ default: m.MarkUnpaidModal }))
+);
+const RefundPayModal = lazy(() =>
+  import('./modals/RefundPayModal').then((m) => ({ default: m.RefundPayModal }))
+);
+const UpiRenewModal = lazy(() =>
+  import('./modals/UpiRenewModal').then((m) => ({ default: m.UpiRenewModal }))
+);
+const SendLabTestModal = lazy(() =>
+  import('./modals/SendLabTestModal').then((m) => ({ default: m.SendLabTestModal }))
+);
+
+const DoctorTabFallback = () => (
+  <div className="card-3d rounded-2xl p-6">
+    <div className="h-5 w-36 animate-pulse rounded bg-[#e6f0f0] dark:bg-[#1f3436]" />
+    <div className="mt-3 h-10 w-full animate-pulse rounded bg-[#edf4f4] dark:bg-[#192b2d]" />
+  </div>
+);
 
 interface DoctorPanelProps {
   baseDb: ClinicDatabase;
@@ -290,9 +329,11 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
   }
 
   const canRenewViaUpi = isAdmin || effectiveRole === 'doctor';
-  const renewModalNode = (
-    <UpiRenewModal
-      open={renewOpen && canRenewViaUpi}
+  const renewModalNode =
+    renewOpen && canRenewViaUpi ? (
+      <Suspense fallback={null}>
+        <UpiRenewModal
+          open={true}
       isAdmin={isAdmin}
       targetType="clinic"
       targetId={activeClinic.id}
@@ -322,8 +363,9 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
           : undefined
       }
       onToast={onToast}
-    />
-  );
+        />
+      </Suspense>
+    ) : null;
 
   if (!isClinicActive(activeClinic) && !isAdmin) {
     return (
@@ -507,7 +549,8 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
         ))}
       </div>
 
-      {activeTab === 'queue' && (
+      <Suspense fallback={<DoctorTabFallback />}>
+        {activeTab === 'queue' && (
         <QueueTab
           db={hydratedDb}
           clinic={enrichedClinic}
@@ -739,139 +782,152 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
           onToast={onToast}
         />
       )}
+      </Suspense>
 
-      <RecordFormModal
-        context={recordDraft}
-        db={hydratedDb}
-        staff={currentStaffMember}
-        canSendLabTest={effectiveRole === 'doctor' && tiedLabsForClinic.length > 0}
-        onClose={() => setRecordDraft(null)}
-        onSave={async (record, deductMap, shortCount) => {
-          const matchingToken = record.tokenId
-            ? clinicTokens.find((t) => t.id === record.tokenId)
-            : clinicTokens.find((t) => t.phone === record.phone && t.ownerUid);
-          const slotMeta =
-            matchingToken && record.tokenId && !matchingToken.emergency
-              ? {
-                  clinicId: matchingToken.clinic,
-                  date: matchingToken.date,
-                  session: matchingToken.session,
-                  no: matchingToken.no,
-                }
-              : undefined;
-          try {
-            await saveConsultationRecordCloud(
-              { ...record, ownerUid: matchingToken?.ownerUid || '' },
-              clinicStock,
-              deductMap,
-              slotMeta
-            );
-            onToast(
-              shortCount
-                ? `Saved. ${shortCount} medicine(s) exceeded stock; set to 0.`
-                : slotMeta
-                  ? `Consultation saved for Token #${slotMeta.no} — next token notified`
-                  : 'Consultation record saved'
-            );
-          } catch (err) {
-            onToast(err instanceof Error ? err.message : 'Failed to save record');
-          }
-        }}
-        onSaveAndSendLab={async (record, deductMap, shortCount, patient) => {
-          const matchingToken = record.tokenId
-            ? clinicTokens.find((t) => t.id === record.tokenId)
-            : clinicTokens.find((t) => t.phone === record.phone && t.ownerUid);
-          const slotMeta =
-            matchingToken && record.tokenId && !matchingToken.emergency
-              ? {
-                  clinicId: matchingToken.clinic,
-                  date: matchingToken.date,
-                  session: matchingToken.session,
-                  no: matchingToken.no,
-                }
-              : undefined;
-          try {
-            await saveConsultationRecordCloud(
-              { ...record, ownerUid: matchingToken?.ownerUid || '' },
-              clinicStock,
-              deductMap,
-              slotMeta
-            );
-            onToast(
-              shortCount
-                ? `Saved (${shortCount} medicine(s) low). Select lab tests to send.`
-                : 'Consultation saved — select lab tests to send'
-            );
-            setSendLabContext({
-              patient: {
-                name: patient.name,
-                phone: patient.phone,
-                age: patient.age,
-                gender: patient.gender,
-                ownerUid: matchingToken?.ownerUid || '',
-              },
-            });
-          } catch (err) {
-            onToast(err instanceof Error ? err.message : 'Failed to save record');
-          }
-        }}
-        onToast={onToast}
-      />
+      <Suspense fallback={null}>
+        {recordDraft && (
+          <RecordFormModal
+            context={recordDraft}
+            db={hydratedDb}
+            staff={currentStaffMember}
+            canSendLabTest={effectiveRole === 'doctor' && tiedLabsForClinic.length > 0}
+            onClose={() => setRecordDraft(null)}
+            onSave={async (record, deductMap, shortCount) => {
+              const matchingToken = record.tokenId
+                ? clinicTokens.find((t) => t.id === record.tokenId)
+                : clinicTokens.find((t) => t.phone === record.phone && t.ownerUid);
+              const slotMeta =
+                matchingToken && record.tokenId && !matchingToken.emergency
+                  ? {
+                      clinicId: matchingToken.clinic,
+                      date: matchingToken.date,
+                      session: matchingToken.session,
+                      no: matchingToken.no,
+                    }
+                  : undefined;
+              try {
+                await saveConsultationRecordCloud(
+                  { ...record, ownerUid: matchingToken?.ownerUid || '' },
+                  clinicStock,
+                  deductMap,
+                  slotMeta
+                );
+                onToast(
+                  shortCount
+                    ? `Saved. ${shortCount} medicine(s) exceeded stock; set to 0.`
+                    : slotMeta
+                      ? `Consultation saved for Token #${slotMeta.no} — next token notified`
+                      : 'Consultation record saved'
+                );
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Failed to save record');
+              }
+            }}
+            onSaveAndSendLab={async (record, deductMap, shortCount, patient) => {
+              const matchingToken = record.tokenId
+                ? clinicTokens.find((t) => t.id === record.tokenId)
+                : clinicTokens.find((t) => t.phone === record.phone && t.ownerUid);
+              const slotMeta =
+                matchingToken && record.tokenId && !matchingToken.emergency
+                  ? {
+                      clinicId: matchingToken.clinic,
+                      date: matchingToken.date,
+                      session: matchingToken.session,
+                      no: matchingToken.no,
+                    }
+                  : undefined;
+              try {
+                await saveConsultationRecordCloud(
+                  { ...record, ownerUid: matchingToken?.ownerUid || '' },
+                  clinicStock,
+                  deductMap,
+                  slotMeta
+                );
+                onToast(
+                  shortCount
+                    ? `Saved (${shortCount} medicine(s) low). Select lab tests to send.`
+                    : 'Consultation saved — select lab tests to send'
+                );
+                setSendLabContext({
+                  patient: {
+                    name: patient.name,
+                    phone: patient.phone,
+                    age: patient.age,
+                    gender: patient.gender,
+                    ownerUid: matchingToken?.ownerUid || '',
+                  },
+                });
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Failed to save record');
+              }
+            }}
+            onToast={onToast}
+          />
+        )}
 
-      <SendLabTestModal
-        open={Boolean(sendLabContext)}
-        context={sendLabContext}
-        clinic={enrichedClinic}
-        db={hydratedDb}
-        tiedLabs={tiedLabsForClinic}
-        labTests={clinicLabTests}
-        onClose={() => setSendLabContext(null)}
-        onToast={onToast}
-      />
+        {sendLabContext && (
+          <SendLabTestModal
+            open={Boolean(sendLabContext)}
+            context={sendLabContext}
+            clinic={enrichedClinic}
+            db={hydratedDb}
+            tiedLabs={tiedLabsForClinic}
+            labTests={clinicLabTests}
+            onClose={() => setSendLabContext(null)}
+            onToast={onToast}
+          />
+        )}
 
-      <ReceivePayModal
-        token={receiveTarget}
-        staffName={currentStaffMember.name}
-        onClose={() => setReceiveTarget(null)}
-        onConfirm={async (tokenId, method: PaymentMethod, txn, staffName) => {
-          try {
-            await receiveClinicPaymentCloud(tokenId, method, txn, staffName);
-            onToast('Marked paid');
-          } catch (err) {
-            onToast(err instanceof Error ? err.message : 'Update failed');
-          }
-        }}
-      />
+        {receiveTarget && (
+          <ReceivePayModal
+            token={receiveTarget}
+            staffName={currentStaffMember.name}
+            onClose={() => setReceiveTarget(null)}
+            onConfirm={async (tokenId, method: PaymentMethod, txn, staffName) => {
+              try {
+                await receiveClinicPaymentCloud(tokenId, method, txn, staffName);
+                onToast('Marked paid');
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Update failed');
+              }
+            }}
+          />
+        )}
 
-      <MarkUnpaidModal
-        token={unpaidTarget}
-        onClose={() => setUnpaidTarget(null)}
-        onConfirm={async (tokenId) => {
-          try {
-            await markTokenUnpaidCloud(tokenId);
-            onToast('Marked unpaid');
-          } catch (err) {
-            onToast(err instanceof Error ? err.message : 'Update failed');
-          }
-        }}
-      />
+        {unpaidTarget && (
+          <MarkUnpaidModal
+            token={unpaidTarget}
+            onClose={() => setUnpaidTarget(null)}
+            onConfirm={async (tokenId) => {
+              try {
+                await markTokenUnpaidCloud(tokenId);
+                onToast('Marked unpaid');
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Update failed');
+              }
+            }}
+          />
+        )}
 
-      <RefundPayModal
-        token={refundTarget}
-        clinic={enrichedClinic}
-        staffName={currentStaffMember.name}
-        clinicRecords={effectiveRole === 'doctor' ? clinicRecords : undefined}
-        onClose={() => setRefundTarget(null)}
-        onConfirmRefund={async (payload) => {
-          await processRefundCloud(payload);
-          onToast(
-            `Refund of ₹${payload.token.fee} processed via ${payload.method.toUpperCase()} (${payload.refundTxn})`
-          );
-        }}
-        onToast={onToast}
-      />
+        {refundTarget && (
+          <RefundPayModal
+            token={refundTarget}
+            clinic={enrichedClinic}
+            staffName={currentStaffMember.name}
+            clinicRecords={effectiveRole === 'doctor' ? clinicRecords : undefined}
+            onClose={() => setRefundTarget(null)}
+            onConfirmRefund={async (payload) => {
+              await processRefundCloud(payload);
+              onToast(
+                `Refund of ₹${payload.token.fee} processed via ${payload.method.toUpperCase()} (${payload.refundTxn})`
+              );
+            }}
+            onToast={onToast}
+          />
+        )}
 
-      {renewModalNode}
+        {renewModalNode}
+      </Suspense>
     </div>
   );
 };

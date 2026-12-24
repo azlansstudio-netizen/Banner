@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import { TenureUnit } from '../types';
 import { auth } from './firebase';
 
@@ -67,6 +66,7 @@ export function buildUpiDeepLink(params: {
 
 export async function generateUpiQrDataUrl(upiUri: string): Promise<string> {
   if (!upiUri) return '';
+  const { default: QRCode } = await import('qrcode');
   return QRCode.toDataURL(upiUri, {
     width: 240,
     margin: 2,

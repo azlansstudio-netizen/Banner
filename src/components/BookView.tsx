@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   CalendarDays,
@@ -56,8 +56,12 @@ import {
 import { isValidUpiId } from '../lib/upi';
 import { useLanguage } from '../lib/i18n';
 import { DoctorAvatar } from './ui/DoctorAvatar';
-import { TicketModal } from './modals/TicketModal';
-import { PatientUpiPayModal } from './modals/PatientUpiPayModal';
+const TicketModal = lazy(() =>
+  import('./modals/TicketModal').then((m) => ({ default: m.TicketModal }))
+);
+const PatientUpiPayModal = lazy(() =>
+  import('./modals/PatientUpiPayModal').then((m) => ({ default: m.PatientUpiPayModal }))
+);
 
 interface BookViewProps {
   db: ClinicDatabase;
@@ -1399,59 +1403,67 @@ export const BookView: React.FC<BookViewProps> = ({
         </aside>
       )}
 
-      <PatientUpiPayModal
-        open={upiPayOpen}
-        clinic={clinic}
-        patientName={name.trim()}
-        bookingDate={date}
-        session={session}
-        amountInr={
-          pendingBookingAuth
-            ? repeatDays > 0 && Boolean(pendingBookingAuth.repeat)
-              ? repeatFee
-              : clinic?.fee || 0
-            : effectiveFee
-        }
-        visitType={
-          pendingBookingAuth
-            ? repeatDays > 0 && Boolean(pendingBookingAuth.repeat)
-              ? 'repeat'
-              : 'new'
-            : effectiveVisitType
-        }
-        busy={bookingBusy}
-        onClose={() => {
-          setUpiPayOpen(false);
-          setPendingBookingAuth(null);
-        }}
-        onConfirmPaid={async ({ utr, refundUpiId }) => {
-          const authCtx = pendingBookingAuth;
-          if (!authCtx) return;
-          await bookToken(authCtx.user, authCtx.repeat, {
-            method: 'upi',
-            pay: 'paid',
-            txn: utr,
-            refundUpiId,
-          });
-        }}
-        onPayAtCounter={async () => {
-          const authCtx = pendingBookingAuth;
-          if (!authCtx) return;
-          await bookToken(authCtx.user, authCtx.repeat);
-        }}
-        onToast={onToast}
-      />
+      {upiPayOpen && (
+        <Suspense fallback={null}>
+          <PatientUpiPayModal
+            open={upiPayOpen}
+            clinic={clinic}
+            patientName={name.trim()}
+            bookingDate={date}
+            session={session}
+            amountInr={
+              pendingBookingAuth
+                ? repeatDays > 0 && Boolean(pendingBookingAuth.repeat)
+                  ? repeatFee
+                  : clinic?.fee || 0
+                : effectiveFee
+            }
+            visitType={
+              pendingBookingAuth
+                ? repeatDays > 0 && Boolean(pendingBookingAuth.repeat)
+                  ? 'repeat'
+                  : 'new'
+                : effectiveVisitType
+            }
+            busy={bookingBusy}
+            onClose={() => {
+              setUpiPayOpen(false);
+              setPendingBookingAuth(null);
+            }}
+            onConfirmPaid={async ({ utr, refundUpiId }) => {
+              const authCtx = pendingBookingAuth;
+              if (!authCtx) return;
+              await bookToken(authCtx.user, authCtx.repeat, {
+                method: 'upi',
+                pay: 'paid',
+                txn: utr,
+                refundUpiId,
+              });
+            }}
+            onPayAtCounter={async () => {
+              const authCtx = pendingBookingAuth;
+              if (!authCtx) return;
+              await bookToken(authCtx.user, authCtx.repeat);
+            }}
+            onToast={onToast}
+          />
+        </Suspense>
+      )}
 
-      <TicketModal
-        token={bookedTicket}
-        db={db}
-        onClose={() => setBookedTicket(null)}
-        onDone={() => {
-          setBookedTicket(null);
-          onGoToMyTokens();
-        }}
-        onToast={onToast}
-      />
+      {bookedTicket && (
+        <Suspense fallback={null}>
+          <TicketModal
+            token={bookedTicket}
+            db={db}
+            onClose={() => setBookedTicket(null)}
+            onDone={() => {
+              setBookedTicket(null);
+              onGoToMyTokens();
+            }}
+            onToast={onToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
