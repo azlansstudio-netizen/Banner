@@ -457,9 +457,8 @@ export const BookView: React.FC<BookViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="grid items-stretch gap-6 lg:grid-cols-[1.55fr_1fr]">
-        <section className="card-3d min-w-0 rounded-[28px] p-4 sm:p-6">
+    <div className="mx-auto w-full max-w-[860px] space-y-5">
+      <section className="card-3d min-w-0 rounded-[28px] p-4 sm:p-6">
           {/* Reference Aqua Hero Banner inside Card */}
           <div className="banner-aqua-3d relative mb-5 overflow-hidden rounded-[22px] px-4 py-4 text-white sm:px-6 sm:py-5">
             <svg
@@ -879,7 +878,7 @@ export const BookView: React.FC<BookViewProps> = ({
             </div>
 
             {/* Age, Gender, Date pill inputs with left icon wells */}
-            <div className="grid gap-3.5 sm:grid-cols-3">
+            <div className="grid gap-3.5 sm:grid-cols-[0.9fr_0.95fr_1.15fr]">
               <div>
                 <label
                   htmlFor="book-age"
@@ -899,7 +898,7 @@ export const BookView: React.FC<BookViewProps> = ({
                     max={120}
                     value={age}
                     onChange={(e) => setAge(e.target.value)}
-                    placeholder="Enter age in years"
+                    placeholder="Age in years"
                     className="w-full bg-transparent px-3 py-2.5 text-sm tabular-nums text-[#0b334f] placeholder:text-[#7a9ab0] focus:outline-none dark:text-[#e6f3f6] dark:placeholder:text-[#688796]"
                   />
                 </div>
@@ -1321,108 +1320,84 @@ export const BookView: React.FC<BookViewProps> = ({
               </button>
             </div>
           </form>
-        </section>
+      </section>
 
-        {/* Selected clinic overview aside */}
-        <aside className="card-3d flex min-w-0 flex-col justify-between rounded-[28px] p-5 sm:p-6">
-          {!clinic ? (
-            <div className="flex h-full flex-col items-center justify-center py-6 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#dff6f8] to-[#b8e8ee] text-[#087f8c] shadow-inner dark:from-[#17363d] dark:to-[#11272c] dark:text-[#5ccbc6]">
-                <Search className="h-8 w-8" />
+      {/* Selected clinic details (only rendered once a clinic is picked, keeping the initial layout clean like the reference) */}
+      {clinic && (
+        <aside className="card-3d min-w-0 rounded-[28px] p-5 sm:p-6">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold tracking-wide text-[#088088] dark:text-[#5ccbc6]">
+                {t('selectedClinic')}
               </div>
-              <h2 className="mt-4 text-lg font-bold text-[#0b334f] dark:text-[#e6f3f6]">
-                {t('searchClinicPlaceholder')}
-              </h2>
-              <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[#4b6f84] dark:text-[#8eb1c0]">
-                Search by clinic name, doctor, or city to see live consultation timings, address, fee, and available OPD tokens.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setClinicDropdownOpen(true);
-                  clinicInputRef.current?.focus();
-                }}
-                className="btn-3d-teal mt-5 rounded-full px-5 py-2 text-xs font-bold"
-              >
-                Browse {activeClinics.length} clinic{activeClinics.length === 1 ? '' : 's'}
-              </button>
-            </div>
-          ) : (
-            <>
-              <div>
-                <div className="text-xs font-bold tracking-wide text-[#088088] dark:text-[#5ccbc6]">
-                  {t('selectedClinic')}
-                </div>
-                <div className="mt-3 flex items-start gap-3.5">
-                  <DoctorAvatar
-                    name={clinic.doctor}
-                    image={clinic.doctorImage}
-                    sizeClass="h-14 w-14"
-                  />
-                  <div className="min-w-0">
-                    <h2 className="text-xl font-bold text-[#0b334f] dark:text-[#e6f3f6]">
-                      {clinic.name}
-                    </h2>
-                    <p className="mt-0.5 text-sm font-semibold text-[#29516b] dark:text-[#b6d7e2]">
-                      {clinic.doctor}
-                    </p>
-                    {clinic.spec && (
-                      <p className="text-xs text-[#4b6f84] dark:text-[#8eb1c0]">{clinic.spec}</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-5 space-y-3 border-t border-[#d5e7f2] pt-5 text-sm text-[#29516b] dark:border-[#223c46] dark:text-[#b6d7e2]">
-                  {(clinic.address || clinic.city) && (
-                    <div className="flex items-start gap-2.5">
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
-                      <span>{[clinic.address, clinic.city].filter(Boolean).join(', ')}</span>
-                    </div>
-                  )}
-                  {clinic.phone && (
-                    <div className="flex items-center gap-2.5">
-                      <Phone className="h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
-                      <span className="font-mono text-xs tabular-nums">{clinic.phone}</span>
-                    </div>
-                  )}
-                  <div className="flex items-start gap-2.5">
-                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
-                    <div className="space-y-0.5 text-xs tabular-nums">
-                      <div>Morning: {clinic.morning}</div>
-                      <div>Evening: {clinic.evening}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <CalendarDays className="h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
-                    <span className="text-xs tabular-nums">Up to {clinic.max} tokens per session</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-6 border-t border-[#d5e7f2] pt-5 dark:border-[#223c46]">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-medium text-[#4b6f84] dark:text-[#8eb1c0]">
-                    {effectiveVisitType === 'repeat' ? 'Repeat token fee' : 'Consultation fee'}
-                  </span>
-                  <span className="font-mono text-2xl font-extrabold text-[#067a64] tabular-nums dark:text-[#52e0c8]">
-                    {effectiveFee === 0 ? t('freeLabel') : inr(effectiveFee)}
-                  </span>
-                </div>
-                {repeatDays > 0 && (
-                  <p className="mt-1.5 text-xs font-semibold text-[#088088] tabular-nums dark:text-[#5ccbc6]">
-                    Repeat token policy: {repeatFee === 0 ? t('freeLabel') : inr(repeatFee)} within {repeatDays} working day{repeatDays === 1 ? '' : 's'} (closed days excluded)
+              <div className="mt-2.5 flex items-start gap-3.5">
+                <DoctorAvatar
+                  name={clinic.doctor}
+                  image={clinic.doctorImage}
+                  sizeClass="h-14 w-14"
+                />
+                <div className="min-w-0">
+                  <h2 className="text-xl font-bold text-[#0b334f] dark:text-[#e6f3f6]">
+                    {clinic.name}
+                  </h2>
+                  <p className="mt-0.5 text-sm font-semibold text-[#29516b] dark:text-[#b6d7e2]">
+                    {clinic.doctor}
                   </p>
-                )}
-                <p className="mt-2 text-xs leading-relaxed text-[#4b6f84] dark:text-[#8eb1c0]">
-                  {hasDoctorUpi && effectiveFee > 0
-                    ? 'Pay directly to this doctor via UPI QR / app or choose to pay at the clinic counter. If you cancel or do not consult the doctor, the clinic cashier verifies and refunds your payment.'
-                    : 'No online payment required — consultation fees are paid directly at the clinic counter before your turn. Sign in with your mobile number and password to save bookings and view your consultation history on any device.'}
-                </p>
+                  {clinic.spec && (
+                    <p className="text-xs text-[#4b6f84] dark:text-[#8eb1c0]">{clinic.spec}</p>
+                  )}
+                </div>
               </div>
-            </>
-          )}
+            </div>
+
+            <div className="shrink-0 sm:text-right">
+              <div className="text-xs font-medium text-[#4b6f84] dark:text-[#8eb1c0]">
+                {effectiveVisitType === 'repeat' ? 'Repeat token fee' : 'Consultation fee'}
+              </div>
+              <div className="font-mono text-2xl font-extrabold text-[#067a64] tabular-nums dark:text-[#52e0c8]">
+                {effectiveFee === 0 ? t('freeLabel') : inr(effectiveFee)}
+              </div>
+              {repeatDays > 0 && (
+                <p className="mt-1 text-xs font-semibold text-[#088088] tabular-nums dark:text-[#5ccbc6]">
+                  Repeat: {repeatFee === 0 ? t('freeLabel') : inr(repeatFee)} within {repeatDays} working day{repeatDays === 1 ? '' : 's'}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-5 grid gap-3 border-t border-[#d5e7f2] pt-4 text-sm text-[#29516b] sm:grid-cols-2 dark:border-[#223c46] dark:text-[#b6d7e2]">
+            {(clinic.address || clinic.city) && (
+              <div className="flex items-start gap-2.5">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
+                <span>{[clinic.address, clinic.city].filter(Boolean).join(', ')}</span>
+              </div>
+            )}
+            {clinic.phone && (
+              <div className="flex items-center gap-2.5">
+                <Phone className="h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
+                <span className="font-mono text-xs tabular-nums">{clinic.phone}</span>
+              </div>
+            )}
+            <div className="flex items-start gap-2.5">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
+              <div className="space-y-0.5 text-xs tabular-nums">
+                <div>Morning: {clinic.morning}</div>
+                <div>Evening: {clinic.evening}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <CalendarDays className="h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
+              <span className="text-xs tabular-nums">Up to {clinic.max} tokens per session</span>
+            </div>
+          </div>
+
+          <p className="mt-4 border-t border-[#d5e7f2] pt-3.5 text-xs leading-relaxed text-[#4b6f84] dark:border-[#223c46] dark:text-[#8eb1c0]">
+            {hasDoctorUpi && effectiveFee > 0
+              ? 'Pay directly to this doctor via UPI QR / app or choose to pay at the clinic counter. If you cancel or do not consult the doctor, the clinic cashier verifies and refunds your payment.'
+              : 'No online payment required — consultation fees are paid directly at the clinic counter before your turn. Sign in with your mobile number and password to save bookings and view your consultation history on any device.'}
+          </p>
         </aside>
-      </div>
+      )}
 
       <PatientUpiPayModal
         open={upiPayOpen}

@@ -144,7 +144,7 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Live public front banner listener (320×50, hidden completely when unset or disabled)
+  // Live public front banner listener (full horizontal width, hidden when unset or disabled)
   useEffect(() => {
     const unsub = onSnapshot(
       doc(firestoreDb, 'settings', 'adBanner'),
@@ -348,7 +348,7 @@ export default function App() {
             {tab === 'book' && (
               <>
                 {adBanner?.enabled && adBanner.imageData && (
-                  <div className="mb-5 w-full">
+                  <div className="mx-auto mb-5 w-full max-w-[860px]">
                     {/^https?:\/\//i.test(adBanner.linkUrl) ? (
                       <a
                         href={adBanner.linkUrl}
