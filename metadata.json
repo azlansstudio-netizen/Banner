@@ -1,0 +1,6 @@
+{
+  "name": "Clinic Token Booking",
+  "description": "Multi-clinic doctor appointment and live queue token booking app with online payments, patient treatment history, medicine stock, staff roles, and subscription management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

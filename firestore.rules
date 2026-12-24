@@ -1,0 +1,1330 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email is string && request.auth.token.email_verified == true;
+    }
+
+    function isMobileAuthEmail() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower().matches('^[0-9]{10}@mobile\\.dvgdoctors\\.local$');
+    }
+
+    function isAuthedAccount() {
+      return isVerifiedEmail() || isMobileAuthEmail();
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function authMobile() {
+      return isMobileAuthEmail() ? request.auth.token.email[0:10] : '';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (isVerifiedEmail() && userEmail() == 'azlansstudio@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidPhone(p) {
+      return p is string && p.size() == 10 && p.matches('^[0-9]{10}$');
+    }
+
+    function isValidOptionalPhone(p) {
+      return p is string && p.size() <= 20 && p.matches('^(|[0-9]{10})$');
+    }
+
+    function isValidSession(s) {
+      return s == 'morning' || s == 'evening';
+    }
+
+    function isValidRole(r) {
+      return r == 'doctor' || r == 'cashier' || r == 'rec1' || r == 'rec2' || r == 'rec3';
+    }
+
+    function isValidTokenStatus(s) {
+      return s == 'waiting' || s == 'inroom' || s == 'done' || s == 'cancelled' || s == 'noshow';
+    }
+
+    function clinicDoc(clinicId) {
+      return get(/databases/$(database)/documents/clinics/$(clinicId)).data;
+    }
+
+    function clinicExists(clinicId) {
+      return exists(/databases/$(database)/documents/clinics/$(clinicId));
+    }
+
+    function clinicExistsAfter(clinicId) {
+      return existsAfter(/databases/$(database)/documents/clinics/$(clinicId));
+    }
+
+    function staffRoleInClinicData(cData) {
+      return isAuthedAccount() && (userEmail() in cData.staffRoles) ? cData.staffRoles[userEmail()] : '';
+    }
+
+    function staffRole(clinicId) {
+      return isAuthedAccount() && clinicExists(clinicId) ? staffRoleInClinicData(clinicDoc(clinicId)) : '';
+    }
+
+    function isClinicDoctor(clinicId) {
+      return staffRole(clinicId) == 'doctor';
+    }
+
+    function isClinicQueueStaff(clinicId) {
+      let r = staffRole(clinicId);
+      return r == 'doctor' || r == 'rec1' || r == 'rec2' || r == 'rec3';
+    }
+
+    function isClinicCashierOrDoctor(clinicId) {
+      let r = staffRole(clinicId);
+      return r == 'doctor' || r == 'cashier';
+    }
+
+    function isClinicStaff(clinicId) {
+      return staffRole(clinicId) != '';
+    }
+
+    function isValidLabRole(r) {
+      return r == 'lab_manager' || r == 'lab_tech';
+    }
+
+    function labDoc(labId) {
+      return get(/databases/$(database)/documents/labs/$(labId)).data;
+    }
+
+    function labExists(labId) {
+      return exists(/databases/$(database)/documents/labs/$(labId));
+    }
+
+    function labExistsAfter(labId) {
+      return existsAfter(/databases/$(database)/documents/labs/$(labId));
+    }
+
+    function labStaffRoleInData(lData) {
+      return isAuthedAccount() && (userEmail() in lData.staffRoles) ? lData.staffRoles[userEmail()] : '';
+    }
+
+    function labStaffRole(labId) {
+      return isAuthedAccount() && labExists(labId) ? labStaffRoleInData(labDoc(labId)) : '';
+    }
+
+    function isLabStaff(labId) {
+      return labStaffRole(labId) != '';
+    }
+
+    function isLabManager(labId) {
+      return labStaffRole(labId) == 'lab_manager';
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidOptionalDoctorImage(img) {
+      return img is string && img.size() <= 320000 && (
+        img == '' ||
+        img.matches('^data:image/(png|jpeg|jpg|webp|gif|avif|bmp);base64,.*')
+      );
+    }
+
+    function isValidOptionalUpiId(u) {
+      return u is string && u.size() <= 100 &&
+        (u == '' || u.matches('^[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64}$'));
+    }
+
+    function isValidClinic(d) {
+      return d.keys().hasAll([
+          'name', 'doctor', 'spec', 'city', 'address', 'phone',
+          'fee', 'max', 'morning', 'evening',
+          'subPlan', 'subExpires', 'subSuspended',
+          'ownerEmail', 'staffRoles', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'name', 'doctor', 'spec', 'city', 'address', 'phone',
+          'fee', 'max', 'morning', 'evening',
+          'subPlan', 'subExpires', 'subSuspended',
+          'ownerEmail', 'staffRoles', 'upiId', 'doctorImage', 'holidays', 'repeatDays', 'repeatFee', 'lastRenewRef', 'createdAt', 'updatedAt'
+        ]) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        d.doctor is string && d.doctor.size() >= 1 && d.doctor.size() <= 120 &&
+        d.spec is string && d.spec.size() <= 160 &&
+        d.city is string && d.city.size() <= 80 &&
+        d.address is string && d.address.size() <= 240 &&
+        isValidOptionalPhone(d.phone) &&
+        d.fee is number && d.fee >= 0 && d.fee <= 100000 &&
+        d.max is number && d.max >= 1 && d.max <= 500 &&
+        d.morning is string && d.morning.size() >= 1 && d.morning.size() <= 60 &&
+        d.evening is string && d.evening.size() >= 1 && d.evening.size() <= 60 &&
+        d.subPlan is string && d.subPlan.size() >= 1 && d.subPlan.size() <= 80 &&
+        isValidDateStr(d.subExpires) &&
+        d.subSuspended is bool &&
+        d.ownerEmail is string && d.ownerEmail.size() <= 160 &&
+        d.staffRoles is map && d.staffRoles.size() <= 25 &&
+        (!('upiId' in d) || isValidOptionalUpiId(d.upiId)) &&
+        (!('doctorImage' in d) || isValidOptionalDoctorImage(d.doctorImage)) &&
+        (!('holidays' in d) || (d.holidays is list && d.holidays.size() <= 30 && (d.holidays.size() == 0 || d.holidays[0] is map))) &&
+        (!('repeatDays' in d) || (d.repeatDays is number && d.repeatDays >= 0 && d.repeatDays <= 365)) &&
+        (!('repeatFee' in d) || (d.repeatFee is number && d.repeatFee >= 0 && d.repeatFee <= 100000)) &&
+        (!('lastRenewRef' in d) || isValidId(d.lastRenewRef)) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSlot(d) {
+      return d.keys().hasAll(['clinicId', 'date', 'session', 'bookedCount', 'nextNo', 'updatedAt']) &&
+        d.keys().hasOnly(['clinicId', 'date', 'session', 'bookedCount', 'nextNo', 'currentNo', 'lastDoneNo', 'cancelledNos', 'updatedAt']) &&
+        isValidId(d.clinicId) &&
+        isValidDateStr(d.date) &&
+        isValidSession(d.session) &&
+        d.bookedCount is number && d.bookedCount >= 0 && d.bookedCount <= 500 &&
+        d.nextNo is number && d.nextNo >= 1 && d.nextNo <= 1000 &&
+        (!('currentNo' in d) || (d.currentNo is number && d.currentNo >= 0 && d.currentNo <= 1000)) &&
+        (!('lastDoneNo' in d) || (d.lastDoneNo is number && d.lastDoneNo >= 0 && d.lastDoneNo <= 1000)) &&
+        (!('cancelledNos' in d) || (d.cancelledNos is list && d.cancelledNos.size() <= 500 && (d.cancelledNos.size() == 0 || d.cancelledNos[0] is number))) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidStockItem(d) {
+      return d.keys().hasAll(['name', 'unit', 'qty', 'low', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['name', 'unit', 'qty', 'low', 'createdAt', 'updatedAt']) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 140 &&
+        d.unit is string && d.unit.size() >= 1 && d.unit.size() <= 40 &&
+        d.qty is number && d.qty >= 0 && d.qty <= 1000000 &&
+        d.low is number && d.low >= 0 && d.low <= 100000 &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidStaffMember(d) {
+      return d.keys().hasAll(['name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 100 &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 160 &&
+        isValidRole(d.role) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidToken(d) {
+      return d.keys().hasAll([
+          'clinicId', 'ownerUid', 'name', 'phone', 'age', 'gender', 'reason',
+          'date', 'session', 'fee', 'no', 'method', 'pay', 'at', 'txn',
+          'status', 'walkin', 'addedBy', 'paidBy', 'refund', 'refundDone',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'clinicId', 'ownerUid', 'name', 'phone', 'age', 'gender', 'reason',
+          'date', 'session', 'fee', 'no', 'method', 'pay', 'at', 'txn',
+          'status', 'walkin', 'addedBy', 'paidBy', 'refund', 'refundDone',
+          'refundUpiId', 'refundMethod', 'refundTxn', 'refundBy', 'refundVerified',
+          'visitType', 'prevVisitDate', 'repeatRefId', 'repeatRefType',
+          'emergency', 'emergencyLabel', 'insertAfterNo',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.clinicId) &&
+        d.ownerUid is string && d.ownerUid.size() >= 1 && d.ownerUid.size() <= 128 &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        isValidPhone(d.phone) &&
+        d.age is number && d.age >= 0 && d.age <= 120 &&
+        (d.gender == 'Female' || d.gender == 'Male' || d.gender == 'Other') &&
+        d.reason is string && d.reason.size() <= 500 &&
+        isValidDateStr(d.date) &&
+        isValidSession(d.session) &&
+        d.fee is number && d.fee >= 0 && d.fee <= 100000 &&
+        d.no is number && d.no >= 1 && d.no <= 1000 &&
+        (d.method == 'upi' || d.method == 'card' || d.method == 'cash') &&
+        (d.pay == 'paid' || d.pay == 'pending') &&
+        (d.at == '' || d.at == 'clinic' || d.at == 'online') &&
+        d.txn is string && d.txn.size() <= 80 &&
+        isValidTokenStatus(d.status) &&
+        d.walkin is bool &&
+        d.addedBy is string && d.addedBy.size() <= 100 &&
+        d.paidBy is string && d.paidBy.size() <= 100 &&
+        d.refund is bool &&
+        d.refundDone is bool &&
+        (!('refundUpiId' in d) || isValidOptionalUpiId(d.refundUpiId)) &&
+        (!('refundMethod' in d) || (d.refundMethod == '' || d.refundMethod == 'upi' || d.refundMethod == 'cash')) &&
+        (!('refundTxn' in d) || (d.refundTxn is string && d.refundTxn.size() <= 80)) &&
+        (!('refundBy' in d) || (d.refundBy is string && d.refundBy.size() <= 100)) &&
+        (!('refundVerified' in d) || d.refundVerified is bool) &&
+        (!('visitType' in d) || d.visitType == 'new' || d.visitType == 'repeat') &&
+        (!('prevVisitDate' in d) || d.prevVisitDate == '' || isValidDateStr(d.prevVisitDate)) &&
+        (!('repeatRefId' in d) || (d.repeatRefId is string && d.repeatRefId.size() <= 128)) &&
+        (!('repeatRefType' in d) || d.repeatRefType == '' || d.repeatRefType == 'record' || d.repeatRefType == 'token') &&
+        (!('emergency' in d) || d.emergency is bool) &&
+        (!('emergencyLabel' in d) || (d.emergencyLabel is string && d.emergencyLabel.size() <= 16)) &&
+        (!('insertAfterNo' in d) || (d.insertAfterNo is number && d.insertAfterNo >= 0 && d.insertAfterNo <= 1000)) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function repeatWindowDays(cData) {
+      return (('repeatDays' in cData) ? cData.repeatDays : 7) + 1 +
+        ((('holidays' in cData) && cData.holidays.size() > 0) ? 60 : 0);
+    }
+
+    function isValidRepeatRecordProof(inc, cData) {
+      return isMobileAuthEmail() &&
+        inc.phone == authMobile() &&
+        ('repeatRefType' in inc) && inc.repeatRefType == 'record' &&
+        ('repeatRefId' in inc) && isValidId(inc.repeatRefId) &&
+        ('prevVisitDate' in inc) && isValidDateStr(inc.prevVisitDate) &&
+        inc.prevVisitDate <= inc.date &&
+        exists(/databases/$(database)/documents/records/$(inc.repeatRefId)) &&
+        get(/databases/$(database)/documents/records/$(inc.repeatRefId)).data.clinicId == inc.clinicId &&
+        get(/databases/$(database)/documents/records/$(inc.repeatRefId)).data.phone == authMobile() &&
+        get(/databases/$(database)/documents/records/$(inc.repeatRefId)).data.date == inc.prevVisitDate &&
+        request.time <= get(/databases/$(database)/documents/records/$(inc.repeatRefId)).data.createdAt +
+          duration.value(repeatWindowDays(cData), 'd');
+    }
+
+    function isValidRepeatTokenProof(inc, cData) {
+      return isMobileAuthEmail() &&
+        inc.phone == authMobile() &&
+        ('repeatRefType' in inc) && inc.repeatRefType == 'token' &&
+        ('repeatRefId' in inc) && isValidId(inc.repeatRefId) &&
+        ('prevVisitDate' in inc) && isValidDateStr(inc.prevVisitDate) &&
+        inc.prevVisitDate <= inc.date &&
+        exists(/databases/$(database)/documents/tokens/$(inc.repeatRefId)) &&
+        get(/databases/$(database)/documents/tokens/$(inc.repeatRefId)).data.clinicId == inc.clinicId &&
+        get(/databases/$(database)/documents/tokens/$(inc.repeatRefId)).data.status == 'done' &&
+        (!('visitType' in get(/databases/$(database)/documents/tokens/$(inc.repeatRefId)).data) ||
+          get(/databases/$(database)/documents/tokens/$(inc.repeatRefId)).data.visitType != 'repeat') &&
+        get(/databases/$(database)/documents/tokens/$(inc.repeatRefId)).data.phone == authMobile() &&
+        get(/databases/$(database)/documents/tokens/$(inc.repeatRefId)).data.date == inc.prevVisitDate &&
+        request.time <= get(/databases/$(database)/documents/tokens/$(inc.repeatRefId)).data.createdAt +
+          duration.value(repeatWindowDays(cData), 'd');
+    }
+
+    function isValidRecord(d) {
+      return d.keys().hasAll([
+          'clinicId', 'tokenId', 'ownerUid', 'phone', 'name', 'date',
+          'vitals', 'diagnosis', 'meds', 'treatment', 'advice', 'follow',
+          'by', 'role', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'clinicId', 'tokenId', 'ownerUid', 'phone', 'name', 'date',
+          'vitals', 'diagnosis', 'meds', 'treatment', 'advice', 'follow',
+          'by', 'role', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.clinicId) &&
+        d.tokenId is string && d.tokenId.size() <= 128 &&
+        d.ownerUid is string && d.ownerUid.size() <= 128 &&
+        isValidPhone(d.phone) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        isValidDateStr(d.date) &&
+        d.vitals is string && d.vitals.size() <= 240 &&
+        d.diagnosis is string && d.diagnosis.size() <= 400 &&
+        d.meds is list && d.meds.size() <= 30 &&
+        (d.meds.size() == 0 || d.meds[0] is map) &&
+        d.treatment is string && d.treatment.size() <= 1000 &&
+        d.advice is string && d.advice.size() <= 1000 &&
+        d.follow is string && d.follow.size() <= 20 &&
+        d.by is string && d.by.size() <= 100 &&
+        isValidRole(d.role) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSubPayment(d) {
+      return d.keys().hasAll([
+          'clinicId', 'clinicName', 'plan', 'amount', 'from', 'to', 'date', 'method', 'ref', 'createdAt'
+        ]) &&
+        d.keys().hasOnly([
+          'clinicId', 'clinicName', 'plan', 'amount', 'from', 'to', 'date', 'method', 'ref', 'createdAt'
+        ]) &&
+        isValidId(d.clinicId) &&
+        d.clinicName is string && d.clinicName.size() >= 1 && d.clinicName.size() <= 120 &&
+        d.plan is string && d.plan.size() >= 1 && d.plan.size() <= 80 &&
+        d.amount is number && d.amount >= 0 && d.amount <= 1000000 &&
+        isValidDateStr(d.from) &&
+        isValidDateStr(d.to) &&
+        isValidDateStr(d.date) &&
+        d.method is string && d.method.size() <= 60 &&
+        d.ref is string && d.ref.size() <= 120 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['displayName', 'phone', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['displayName', 'phone', 'createdAt', 'updatedAt']) &&
+        d.displayName is string && d.displayName.size() <= 120 &&
+        isValidOptionalPhone(d.phone) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidOptionalHttpUrl(u) {
+      return u is string && u.size() <= 500 && (u == '' || u.matches('^https?://.*'));
+    }
+
+    function isValidAdBanner(d) {
+      return d.keys().hasAll(['imageData', 'alt', 'linkUrl', 'fit', 'enabled', 'updatedAt']) &&
+        d.keys().hasOnly(['imageData', 'alt', 'linkUrl', 'fit', 'enabled', 'updatedAt']) &&
+        d.imageData is string && d.imageData.size() >= 1 && d.imageData.size() <= 930000 &&
+        d.imageData.matches('^data:image/(png|jpeg|jpg|webp|gif|avif|bmp);base64,.*') &&
+        d.alt is string && d.alt.size() <= 160 &&
+        isValidOptionalHttpUrl(d.linkUrl) &&
+        (d.fit == 'cover' || d.fit == 'contain') &&
+        d.enabled is bool &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidOptionalReportAttachment(img) {
+      return img is string && img.size() <= 540000 && (
+        img == '' ||
+        img.matches('^data:image/(png|jpeg|jpg|webp|gif|avif|bmp);base64,.*')
+      );
+    }
+
+    function isValidLab(d) {
+      return d.keys().hasAll([
+          'name', 'city', 'address', 'phone', 'timings', 'services',
+          'suspended', 'ownerEmail', 'staffRoles', 'tiedClinicIds',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'name', 'city', 'address', 'phone', 'timings', 'services',
+          'suspended', 'subPlan', 'subExpires', 'ownerEmail', 'staffRoles', 'tiedClinicIds',
+          'lastRenewRef', 'createdAt', 'updatedAt'
+        ]) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        d.city is string && d.city.size() <= 80 &&
+        d.address is string && d.address.size() <= 240 &&
+        isValidOptionalPhone(d.phone) &&
+        d.timings is string && d.timings.size() <= 120 &&
+        d.services is string && d.services.size() <= 400 &&
+        d.suspended is bool &&
+        (!('subPlan' in d) || (d.subPlan is string && d.subPlan.size() >= 1 && d.subPlan.size() <= 80)) &&
+        (!('subExpires' in d) || isValidDateStr(d.subExpires)) &&
+        d.ownerEmail is string && d.ownerEmail.size() <= 160 &&
+        d.staffRoles is map && d.staffRoles.size() <= 25 &&
+        d.tiedClinicIds is list && d.tiedClinicIds.size() <= 50 &&
+        (d.tiedClinicIds.size() == 0 || d.tiedClinicIds[0] is string) &&
+        (!('lastRenewRef' in d) || isValidId(d.lastRenewRef)) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidLabSubPayment(d) {
+      return d.keys().hasAll([
+          'labId', 'labName', 'plan', 'amount', 'from', 'to', 'date', 'method', 'ref', 'createdAt'
+        ]) &&
+        d.keys().hasOnly([
+          'labId', 'labName', 'plan', 'amount', 'from', 'to', 'date', 'method', 'ref', 'createdAt'
+        ]) &&
+        isValidId(d.labId) &&
+        d.labName is string && d.labName.size() >= 1 && d.labName.size() <= 120 &&
+        d.plan is string && d.plan.size() >= 1 && d.plan.size() <= 80 &&
+        d.amount is number && d.amount >= 0 && d.amount <= 1000000 &&
+        isValidDateStr(d.from) &&
+        isValidDateStr(d.to) &&
+        isValidDateStr(d.date) &&
+        d.method is string && d.method.size() <= 60 &&
+        d.ref is string && d.ref.size() <= 120 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidLabStaffMember(d) {
+      return d.keys().hasAll(['name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 100 &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 160 &&
+        isValidLabRole(d.role) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidLabReport(d) {
+      return d.keys().hasAll([
+          'labId', 'labName', 'clinicId', 'patientUid', 'patientName', 'patientPhone',
+          'testType', 'category', 'status', 'summary', 'values', 'remarks',
+          'attachmentData', 'attachmentName', 'reportDate', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'labId', 'labName', 'clinicId', 'patientUid', 'patientName', 'patientPhone',
+          'testType', 'category', 'status', 'summary', 'values', 'remarks',
+          'attachmentData', 'attachmentName', 'reportDate', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.labId) &&
+        d.labName is string && d.labName.size() >= 1 && d.labName.size() <= 120 &&
+        d.clinicId is string && d.clinicId.size() <= 128 && (d.clinicId == '' || isValidId(d.clinicId)) &&
+        d.patientUid is string && d.patientUid.size() <= 128 &&
+        d.patientName is string && d.patientName.size() >= 1 && d.patientName.size() <= 120 &&
+        isValidPhone(d.patientPhone) &&
+        d.testType is string && d.testType.size() >= 1 && d.testType.size() <= 160 &&
+        d.category is string && d.category.size() <= 60 &&
+        (d.status == 'pending' || d.status == 'ready') &&
+        d.summary is string && d.summary.size() <= 1000 &&
+        d.values is list && d.values.size() <= 30 &&
+        (d.values.size() == 0 || d.values[0] is map) &&
+        d.remarks is string && d.remarks.size() <= 1000 &&
+        isValidOptionalReportAttachment(d.attachmentData) &&
+        d.attachmentName is string && d.attachmentName.size() <= 120 &&
+        isValidDateStr(d.reportDate) &&
+        d.updatedBy is string && d.updatedBy.size() <= 100 &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidLabReferral(d) {
+      return d.keys().hasAll(['labId', 'clinicId', 'count', 'updatedAt']) &&
+        d.keys().hasOnly(['labId', 'clinicId', 'count', 'updatedAt']) &&
+        isValidId(d.labId) &&
+        isValidId(d.clinicId) &&
+        d.count is number && d.count >= 0 && d.count <= 1000000 &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidClinicLabTest(d) {
+      return d.keys().hasAll(['name', 'category', 'notes', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['name', 'category', 'notes', 'createdAt', 'updatedAt']) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        d.category is string && d.category.size() <= 60 &&
+        d.notes is string && d.notes.size() <= 240 &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidLabOrder(d) {
+      return d.keys().hasAll([
+          'clinicId', 'clinicName', 'doctorName', 'labId', 'labName',
+          'patientUid', 'patientName', 'patientPhone', 'patientAge', 'patientGender',
+          'tests', 'notes', 'status', 'reportId', 'orderDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'clinicId', 'clinicName', 'doctorName', 'labId', 'labName',
+          'patientUid', 'patientName', 'patientPhone', 'patientAge', 'patientGender',
+          'tests', 'notes', 'status', 'reportId', 'orderDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.clinicId) &&
+        d.clinicName is string && d.clinicName.size() >= 1 && d.clinicName.size() <= 120 &&
+        d.doctorName is string && d.doctorName.size() >= 1 && d.doctorName.size() <= 120 &&
+        isValidId(d.labId) &&
+        d.labName is string && d.labName.size() >= 1 && d.labName.size() <= 120 &&
+        d.patientUid is string && d.patientUid.size() <= 128 &&
+        d.patientName is string && d.patientName.size() >= 1 && d.patientName.size() <= 120 &&
+        isValidPhone(d.patientPhone) &&
+        d.patientAge is number && d.patientAge >= 0 && d.patientAge <= 120 &&
+        (d.patientGender == '' || d.patientGender == 'Female' || d.patientGender == 'Male' || d.patientGender == 'Other') &&
+        d.tests is list && d.tests.size() >= 1 && d.tests.size() <= 30 && d.tests[0] is string &&
+        d.notes is string && d.notes.size() <= 500 &&
+        (d.status == 'ordered' || d.status == 'received' || d.status == 'completed') &&
+        d.reportId is string && d.reportId.size() <= 128 &&
+        isValidDateStr(d.orderDate) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidAdminDoc(d) {
+      return d.keys().hasAll(['mobile', 'email', 'name', 'createdBy', 'createdAt']) &&
+        d.keys().hasOnly(['mobile', 'email', 'name', 'createdBy', 'createdAt']) &&
+        isValidPhone(d.mobile) &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 160 &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 100 &&
+        d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidUpiGateway(d) {
+      return d.keys().hasAll(['upiId', 'payeeName', 'updatedAt']) &&
+        d.keys().hasOnly(['upiId', 'payeeName', 'notePrefix', 'updatedAt']) &&
+        d.upiId is string && d.upiId.size() <= 100 &&
+        (d.upiId == '' || d.upiId.matches('^[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64}$')) &&
+        d.payeeName is string && d.payeeName.size() >= 1 && d.payeeName.size() <= 80 &&
+        (!('notePrefix' in d) || (d.notePrefix is string && d.notePrefix.size() <= 40)) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidUpiRequest(d) {
+      return d.keys().hasAll([
+          'targetType', 'targetId', 'targetName', 'planKey', 'planName',
+          'amount', 'tenureValue', 'tenureUnit', 'upiId', 'txnRef', 'utr',
+          'submittedByUid', 'submittedByName', 'status', 'adminNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'targetType', 'targetId', 'targetName', 'planKey', 'planName',
+          'amount', 'tenureValue', 'tenureUnit', 'upiId', 'txnRef', 'utr',
+          'submittedByUid', 'submittedByName', 'status', 'adminNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        (d.targetType == 'clinic' || d.targetType == 'lab') &&
+        isValidId(d.targetId) &&
+        d.targetName is string && d.targetName.size() >= 1 && d.targetName.size() <= 120 &&
+        d.planKey is string && d.planKey.size() >= 1 && d.planKey.size() <= 24 &&
+        d.planName is string && d.planName.size() >= 1 && d.planName.size() <= 80 &&
+        d.amount is number && d.amount >= 1 && d.amount <= 1000000 &&
+        d.tenureValue is number && d.tenureValue >= 1 && d.tenureValue <= 1200 &&
+        (d.tenureUnit == 'days' || d.tenureUnit == 'months' || d.tenureUnit == 'years') &&
+        d.upiId is string && d.upiId.size() >= 5 && d.upiId.size() <= 100 &&
+        d.upiId.matches('^[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64}$') &&
+        d.txnRef is string && d.txnRef.size() >= 4 && d.txnRef.size() <= 45 &&
+        d.utr is string && d.utr.size() >= 6 && d.utr.size() <= 45 &&
+        d.utr.matches('^[a-zA-Z0-9\\-_]{6,45}$') &&
+        d.submittedByUid is string && d.submittedByUid.size() >= 1 && d.submittedByUid.size() <= 128 &&
+        d.submittedByName is string && d.submittedByName.size() <= 100 &&
+        (d.status == 'pending' || d.status == 'approved' || d.status == 'rejected') &&
+        d.adminNote is string && d.adminNote.size() <= 240 &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidClinicPresetPlan(plan, amount) {
+      return (plan == '30 Days Plan' && amount == 499) ||
+        (plan == '60 Days Plan' && amount == 899) ||
+        (plan == '360 Days Plan' && amount == 4799);
+    }
+
+    function isValidLabPresetPlan(plan, amount) {
+      return (plan == '30 Days Plan' && amount == 199) ||
+        (plan == '60 Days Plan' && amount == 349);
+    }
+
+    function isValidClinicPresetRequest(d) {
+      return (d.planKey == 'd30' && d.planName == '30 Days Plan' && d.amount == 499 && d.tenureValue == 30 && d.tenureUnit == 'days') ||
+        (d.planKey == 'd60' && d.planName == '60 Days Plan' && d.amount == 899 && d.tenureValue == 60 && d.tenureUnit == 'days') ||
+        (d.planKey == 'd360' && d.planName == '360 Days Plan' && d.amount == 4799 && d.tenureValue == 360 && d.tenureUnit == 'days');
+    }
+
+    function isValidLabPresetRequest(d) {
+      return (d.planKey == 'd30' && d.planName == '30 Days Plan' && d.amount == 199 && d.tenureValue == 30 && d.tenureUnit == 'days') ||
+        (d.planKey == 'd60' && d.planName == '60 Days Plan' && d.amount == 349 && d.tenureValue == 60 && d.tenureUnit == 'days');
+    }
+
+    // ---------- Admins ----------
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminDoc(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid) && request.auth.uid != uid;
+    }
+
+    // ---------- User Profiles (strictly private PII) ----------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isAuthedAccount() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAuthedAccount() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---------- Clinics (public directory, RBAC via staffRoles) ----------
+    match /clinics/{clinicId} {
+      allow get: if isValidId(clinicId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(clinicId) &&
+        isValidClinic(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAuthedAccount() && isValidId(clinicId) &&
+        isValidClinic(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            staffRoleInClinicData(existing()) == 'doctor' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'doctor', 'spec', 'city', 'address', 'phone',
+              'fee', 'max', 'morning', 'evening', 'upiId', 'staffRoles', 'doctorImage', 'holidays', 'repeatDays', 'repeatFee', 'updatedAt'
+            ])
+          ) ||
+          (
+            staffRoleInClinicData(existing()) == 'doctor' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'subPlan', 'subExpires', 'subSuspended', 'lastRenewRef', 'updatedAt'
+            ]) &&
+            incoming().subSuspended == false &&
+            (incoming().subPlan == '30 Days Plan' || incoming().subPlan == '60 Days Plan' || incoming().subPlan == '360 Days Plan') &&
+            incoming().subExpires > existing().subExpires &&
+            incoming().subExpires.matches('^20[2-3][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$') &&
+            ('lastRenewRef' in incoming()) &&
+            isValidId(incoming().lastRenewRef) &&
+            (!('lastRenewRef' in existing()) || incoming().lastRenewRef != existing().lastRenewRef) &&
+            !exists(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)) &&
+            existsAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)) &&
+            existsAfter(/databases/$(database)/documents/subs/$(incoming().lastRenewRef)) &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)).data.targetType == 'clinic' &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)).data.targetId == clinicId &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)).data.status == 'approved' &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)).data.planName == incoming().subPlan
+          )
+        );
+      allow delete: if isAdmin() && isValidId(clinicId);
+
+      // Non-PII public slot counters & live queue turn numbers
+      match /slots/{slotId} {
+        allow get: if isValidId(slotId);
+        allow list: if true;
+        allow create: if isAuthedAccount() && isValidId(clinicId) && isValidId(slotId) &&
+          isValidSlot(incoming()) &&
+          incoming().clinicId == clinicId &&
+          incoming().updatedAt == request.time &&
+          clinicExists(clinicId) &&
+          (
+            isAdmin() ||
+            isClinicQueueStaff(clinicId) ||
+            (
+              incoming().bookedCount == 1 &&
+              incoming().nextNo == 2 &&
+              (!('currentNo' in incoming()) || incoming().currentNo == 0) &&
+              (!('lastDoneNo' in incoming()) || incoming().lastDoneNo == 0) &&
+              (!('cancelledNos' in incoming()) || incoming().cancelledNos.size() == 0)
+            )
+          );
+        allow update: if isAuthedAccount() && isValidId(clinicId) && isValidId(slotId) &&
+          isValidSlot(incoming()) &&
+          incoming().clinicId == existing().clinicId &&
+          incoming().date == existing().date &&
+          incoming().session == existing().session &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClinicQueueStaff(clinicId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'nextNo', 'currentNo', 'lastDoneNo', 'updatedAt'])
+            ) ||
+            (
+              // Patient booking increments count and nextNo by exactly 1 within clinic cap
+              incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'nextNo', 'updatedAt']) &&
+              incoming().bookedCount == existing().bookedCount + 1 &&
+              incoming().nextNo == existing().nextNo + 1 &&
+              incoming().bookedCount <= clinicDoc(clinicId).max
+            ) ||
+            (
+              // Patient cancelling decrements bookedCount by 1 and appends cancelled raw token number
+              incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'cancelledNos', 'updatedAt']) &&
+              incoming().bookedCount == existing().bookedCount - 1 &&
+              incoming().nextNo == existing().nextNo &&
+              (
+                !('cancelledNos' in incoming()) ||
+                (
+                  incoming().cancelledNos.size() <= 500 &&
+                  incoming().cancelledNos.size() >= (('cancelledNos' in existing()) ? existing().cancelledNos.size() : 0) &&
+                  incoming().cancelledNos.size() <= (('cancelledNos' in existing()) ? existing().cancelledNos.size() : 0) + 1
+                )
+              )
+            )
+          );
+        allow delete: if isAdmin() && isValidId(slotId);
+      }
+
+      // Clinic Medicine Stock
+      match /stock/{stockId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(stockId) && (isAdmin() || isClinicStaff(clinicId));
+        allow list: if isSignedIn() && isValidId(clinicId) && (isAdmin() || isClinicStaff(clinicId));
+        allow create: if isAuthedAccount() && isValidId(clinicId) && isValidId(stockId) &&
+          isValidStockItem(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isClinicQueueStaff(clinicId));
+        allow update: if isAuthedAccount() && isValidId(clinicId) && isValidId(stockId) &&
+          isValidStockItem(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            isClinicDoctor(clinicId) ||
+            (
+              isClinicQueueStaff(clinicId) &&
+              incoming().qty <= existing().qty &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['qty', 'updatedAt'])
+            )
+          );
+        allow delete: if isAuthedAccount() && isValidId(clinicId) && isValidId(stockId) && (isAdmin() || isClinicDoctor(clinicId));
+      }
+
+      // Clinic Staff Display Directory
+      match /staff/{staffId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(staffId) && (isAdmin() || isClinicStaff(clinicId));
+        allow list: if isSignedIn() && isValidId(clinicId) && (isAdmin() || isClinicStaff(clinicId));
+        allow create: if isAuthedAccount() && isValidId(clinicId) && isValidId(staffId) &&
+          isValidStaffMember(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isClinicDoctor(clinicId));
+        allow update: if isAuthedAccount() && isValidId(clinicId) && isValidId(staffId) &&
+          isValidStaffMember(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'updatedAt']) &&
+          (isAdmin() || isClinicDoctor(clinicId));
+        allow delete: if isAuthedAccount() && isValidId(clinicId) && isValidId(staffId) && (isAdmin() || isClinicDoctor(clinicId));
+      }
+
+      // Clinic Pre-recorded Lab Test Presets (e.g. Sugar Test, WBC)
+      match /labTests/{testId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(testId) && (isAdmin() || isClinicQueueStaff(clinicId));
+        allow list: if isSignedIn() && isValidId(clinicId) && (isAdmin() || isClinicQueueStaff(clinicId));
+        allow create: if isAuthedAccount() && isValidId(clinicId) && isValidId(testId) &&
+          isValidClinicLabTest(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isClinicQueueStaff(clinicId));
+        allow update: if isAuthedAccount() && isValidId(clinicId) && isValidId(testId) &&
+          isValidClinicLabTest(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'notes', 'updatedAt']) &&
+          (isAdmin() || isClinicQueueStaff(clinicId));
+        allow delete: if isAuthedAccount() && isValidId(clinicId) && isValidId(testId) && (isAdmin() || isClinicQueueStaff(clinicId));
+      }
+    }
+
+    // ---------- Tokens (PII protected: patient owner or clinic staff) ----------
+    match /tokens/{tokenId} {
+      allow get: if isSignedIn() && isValidId(tokenId) && (
+        existing().ownerUid == request.auth.uid ||
+        (isMobileAuthEmail() && existing().phone == authMobile()) ||
+        isClinicStaff(existing().clinicId) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerUid == request.auth.uid ||
+        (isMobileAuthEmail() && existing().phone == authMobile()) ||
+        isClinicStaff(existing().clinicId) ||
+        isAdmin()
+      );
+      allow create: if isAuthedAccount() && isValidId(tokenId) &&
+        isValidToken(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        clinicExists(incoming().clinicId) &&
+        (
+          (
+            (!('visitType' in incoming()) || incoming().visitType == 'new') &&
+            incoming().fee == clinicDoc(incoming().clinicId).fee
+          ) ||
+          (
+            ('visitType' in incoming()) && incoming().visitType == 'repeat' &&
+            (!('repeatDays' in clinicDoc(incoming().clinicId)) || clinicDoc(incoming().clinicId).repeatDays > 0) &&
+            incoming().fee == (('repeatFee' in clinicDoc(incoming().clinicId)) ? clinicDoc(incoming().clinicId).repeatFee : 0) &&
+            (
+              isAdmin() ||
+              (isClinicQueueStaff(incoming().clinicId) && incoming().walkin == true) ||
+              isValidRepeatRecordProof(incoming(), clinicDoc(incoming().clinicId)) ||
+              isValidRepeatTokenProof(incoming(), clinicDoc(incoming().clinicId))
+            )
+          )
+        ) &&
+        incoming().status == 'waiting' &&
+        incoming().refund == false &&
+        incoming().refundDone == false &&
+        (!('refundVerified' in incoming()) || incoming().refundVerified == false) &&
+        (!('refundMethod' in incoming()) || incoming().refundMethod == '') &&
+        (!('refundTxn' in incoming()) || incoming().refundTxn == '') &&
+        (!('refundBy' in incoming()) || incoming().refundBy == '') &&
+        (
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().walkin == false &&
+            (!('emergency' in incoming()) || incoming().emergency == false) &&
+            (
+              (incoming().fee == 0 && incoming().pay == 'paid') ||
+              (incoming().pay == 'pending' && incoming().method == 'cash' && incoming().at == '') ||
+              (
+                incoming().fee > 0 &&
+                incoming().pay == 'paid' &&
+                incoming().method == 'upi' &&
+                incoming().at == 'online' &&
+                ('upiId' in clinicDoc(incoming().clinicId)) &&
+                clinicDoc(incoming().clinicId).upiId != '' &&
+                incoming().txn.matches('^[A-Z0-9\\-_]{6,45}$')
+              )
+            )
+          ) ||
+          (isClinicQueueStaff(incoming().clinicId) && incoming().walkin == true) ||
+          isAdmin()
+        );
+      allow update: if isAuthedAccount() && isValidId(tokenId) &&
+        isValidToken(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          // Action 1: Patient cancelling own waiting token (optionally providing refundUpiId)
+          (
+            existing().ownerUid == request.auth.uid &&
+            existing().status == 'waiting' &&
+            incoming().status == 'cancelled' &&
+            incoming().refund == (existing().pay == 'paid' && existing().fee > 0) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'refund', 'refundUpiId', 'updatedAt'])
+          ) ||
+          // Action 2: Patient requesting/updating refund UPI ID on own un-consulted paid token
+          (
+            existing().ownerUid == request.auth.uid &&
+            existing().pay == 'paid' &&
+            existing().fee > 0 &&
+            existing().refundDone == false &&
+            (existing().status == 'cancelled' || existing().status == 'noshow') &&
+            incoming().refund == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['refund', 'refundUpiId', 'updatedAt'])
+          ) ||
+          // Action 3: Clinic queue staff managing status transitions
+          (
+            isClinicQueueStaff(existing().clinicId) &&
+            (existing().status == 'waiting' || existing().status == 'inroom') &&
+            (
+              (
+                (incoming().status == 'inroom' || incoming().status == 'done') &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              ) ||
+              (
+                incoming().status == 'noshow' &&
+                incoming().refund == ((existing().pay == 'paid' && existing().fee > 0) ? true : existing().refund) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'refund', 'updatedAt'])
+              )
+            )
+          ) ||
+          // Action 4: Cashier or doctor marking counter payment received / reverted
+          (
+            isClinicCashierOrDoctor(existing().clinicId) &&
+            existing().status != 'cancelled' &&
+            existing().status != 'noshow' &&
+            existing().refundDone == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['pay', 'method', 'at', 'txn', 'paidBy', 'updatedAt'])
+          ) ||
+          // Action 5: Cashier or doctor verifying non-consultation and paying refund from Refund Window
+          (
+            isClinicCashierOrDoctor(existing().clinicId) &&
+            existing().pay == 'paid' &&
+            existing().fee > 0 &&
+            existing().status != 'done' &&
+            existing().refundDone == false &&
+            incoming().refund == true &&
+            incoming().refundDone == true &&
+            incoming().refundVerified == true &&
+            (incoming().refundMethod == 'upi' || incoming().refundMethod == 'cash') &&
+            incoming().refundTxn.size() >= 1 &&
+            (
+              incoming().refundMethod == 'cash' ||
+              (('refundUpiId' in incoming()) && isValidOptionalUpiId(incoming().refundUpiId) && incoming().refundUpiId != '')
+            ) &&
+            (
+              (
+                incoming().status == existing().status &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'refund', 'refundDone', 'refundUpiId', 'refundMethod', 'refundTxn', 'refundBy', 'refundVerified', 'updatedAt'
+                ])
+              ) ||
+              (
+                (existing().status == 'waiting' || existing().status == 'inroom') &&
+                incoming().status == 'noshow' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'refund', 'refundDone', 'refundUpiId', 'refundMethod', 'refundTxn', 'refundBy', 'refundVerified', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(tokenId);
+    }
+
+    // ---------- Consultation Records (medical PII) ----------
+    match /records/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (
+        existing().ownerUid == request.auth.uid ||
+        (isMobileAuthEmail() && existing().phone == authMobile()) ||
+        isClinicQueueStaff(existing().clinicId) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerUid == request.auth.uid ||
+        (isMobileAuthEmail() && existing().phone == authMobile()) ||
+        isClinicQueueStaff(existing().clinicId) ||
+        isAdmin()
+      );
+      allow create: if isAuthedAccount() && isValidId(recordId) &&
+        isValidRecord(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        clinicExists(incoming().clinicId) &&
+        (
+          isAdmin() ||
+          (isClinicQueueStaff(incoming().clinicId) && incoming().role == staffRole(incoming().clinicId))
+        );
+      allow update: if isAuthedAccount() && isValidId(recordId) &&
+        isValidRecord(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isClinicDoctor(existing().clinicId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'vitals', 'diagnosis', 'meds', 'treatment', 'advice', 'follow', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // ---------- Subscription Payments (App Admin or Doctor atomic UPI renewal, immutable ledger) ----------
+    match /subs/{subId} {
+      allow get: if isAdmin() && isValidId(subId);
+      allow list: if isAdmin();
+      allow create: if isAuthedAccount() && isValidId(subId) &&
+        isValidSubPayment(incoming()) &&
+        incoming().createdAt == request.time &&
+        clinicExistsAfter(incoming().clinicId) &&
+        (
+          isAdmin() ||
+          (
+            isClinicDoctor(incoming().clinicId) &&
+            isValidClinicPresetPlan(incoming().plan, incoming().amount) &&
+            incoming().ref.matches('^[A-Z0-9\\-_]{6,45}$') &&
+            subId == 'upi_' + incoming().ref &&
+            existsAfter(/databases/$(database)/documents/upiRequests/$(subId)) &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(subId)).data.targetType == 'clinic' &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(subId)).data.targetId == incoming().clinicId &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(subId)).data.utr == incoming().ref &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(subId)).data.amount == incoming().amount &&
+            getAfter(/databases/$(database)/documents/clinics/$(incoming().clinicId)).data.lastRenewRef == subId
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // ---------- Lab Subscription Payments (App Admin or Lab Manager atomic UPI renewal, immutable ledger) ----------
+    match /labSubs/{subId} {
+      allow get: if isAdmin() && isValidId(subId);
+      allow list: if isAdmin();
+      allow create: if isAuthedAccount() && isValidId(subId) &&
+        isValidLabSubPayment(incoming()) &&
+        incoming().createdAt == request.time &&
+        labExistsAfter(incoming().labId) &&
+        (
+          isAdmin() ||
+          (
+            isLabManager(incoming().labId) &&
+            isValidLabPresetPlan(incoming().plan, incoming().amount) &&
+            incoming().ref.matches('^[A-Z0-9\\-_]{6,45}$') &&
+            subId == 'upi_' + incoming().ref &&
+            existsAfter(/databases/$(database)/documents/upiRequests/$(subId)) &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(subId)).data.targetType == 'lab' &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(subId)).data.targetId == incoming().labId &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(subId)).data.utr == incoming().ref &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(subId)).data.amount == incoming().amount &&
+            getAfter(/databases/$(database)/documents/labs/$(incoming().labId)).data.lastRenewRef == subId
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // ---------- Public & Signed-In App Settings (Ad Banner & UPI Gateway) ----------
+    match /settings/{settingId} {
+      allow get: if settingId == 'adBanner' || (isSignedIn() && settingId == 'upiGateway');
+      allow list: if false;
+      allow create, update: if isAdmin() && (
+        (settingId == 'adBanner' && isValidAdBanner(incoming()) && incoming().updatedAt == request.time) ||
+        (settingId == 'upiGateway' && isValidUpiGateway(incoming()) && incoming().updatedAt == request.time)
+      );
+      allow delete: if isAdmin() && (settingId == 'adBanner' || settingId == 'upiGateway');
+    }
+
+    // ---------- Diagnostic Labs (Public directory; ALL mutations App Admin only) ----------
+    match /labs/{labId} {
+      allow get: if isValidId(labId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(labId) &&
+        isValidLab(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAuthedAccount() && isValidId(labId) &&
+        isValidLab(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            labStaffRoleInData(existing()) == 'lab_manager' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'subPlan', 'subExpires', 'suspended', 'lastRenewRef', 'updatedAt'
+            ]) &&
+            incoming().suspended == false &&
+            (incoming().subPlan == '30 Days Plan' || incoming().subPlan == '60 Days Plan') &&
+            ('subExpires' in incoming()) &&
+            (!('subExpires' in existing()) || incoming().subExpires > existing().subExpires) &&
+            incoming().subExpires.matches('^20[2-3][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$') &&
+            ('lastRenewRef' in incoming()) &&
+            isValidId(incoming().lastRenewRef) &&
+            (!('lastRenewRef' in existing()) || incoming().lastRenewRef != existing().lastRenewRef) &&
+            !exists(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)) &&
+            existsAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)) &&
+            existsAfter(/databases/$(database)/documents/labSubs/$(incoming().lastRenewRef)) &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)).data.targetType == 'lab' &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)).data.targetId == labId &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)).data.status == 'approved' &&
+            getAfter(/databases/$(database)/documents/upiRequests/$(incoming().lastRenewRef)).data.planName == incoming().subPlan
+          )
+        );
+      allow delete: if isAdmin() && isValidId(labId);
+
+      // Lab Staff Display Directory (readable by App Admin or that lab's staff; managed ONLY by App Admin)
+      match /staff/{staffId} {
+        allow get: if isSignedIn() && isValidId(labId) && isValidId(staffId) && (isAdmin() || isLabStaff(labId));
+        allow list: if isSignedIn() && isValidId(labId) && (isAdmin() || isLabStaff(labId));
+        allow create: if isAdmin() && isValidId(labId) && isValidId(staffId) &&
+          isValidLabStaffMember(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isAdmin() && isValidId(labId) && isValidId(staffId) &&
+          isValidLabStaffMember(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(labId) && isValidId(staffId);
+      }
+
+      // Non-PII Referral Counter visible to both the tied-up doctor and the lab staff
+      match /referrals/{clinicId} {
+        allow get: if isSignedIn() && isValidId(labId) && isValidId(clinicId) && (
+          isAdmin() ||
+          isLabStaff(labId) ||
+          isClinicDoctor(clinicId)
+        );
+        allow list: if isSignedIn() && isValidId(labId) && (
+          isAdmin() ||
+          isLabStaff(labId)
+        );
+        allow create: if isAuthedAccount() && isValidId(labId) && isValidId(clinicId) &&
+          isValidLabReferral(incoming()) &&
+          incoming().labId == labId &&
+          incoming().clinicId == clinicId &&
+          incoming().updatedAt == request.time &&
+          labExists(labId) &&
+          (
+            isAdmin() ||
+            (
+              isClinicDoctor(clinicId) &&
+              (clinicId in labDoc(labId).tiedClinicIds) &&
+              incoming().count == 1
+            )
+          );
+        allow update: if isAuthedAccount() && isValidId(labId) && isValidId(clinicId) &&
+          isValidLabReferral(incoming()) &&
+          incoming().labId == existing().labId &&
+          incoming().clinicId == existing().clinicId &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClinicDoctor(clinicId) &&
+              (clinicId in labDoc(labId).tiedClinicIds) &&
+              incoming().count == existing().count + 1
+            )
+          );
+        allow delete: if isAdmin() && isValidId(labId) && isValidId(clinicId);
+      }
+    }
+
+    // ---------- Lab Reports (Medical PII: strictly patient, lab staff, tied-up clinic staff, or App Admin) ----------
+    match /labReports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (
+        isAdmin() ||
+        isLabStaff(existing().labId) ||
+        (existing().clinicId != '' && isClinicQueueStaff(existing().clinicId)) ||
+        (isMobileAuthEmail() && existing().patientPhone == authMobile()) ||
+        (existing().patientUid != '' && existing().patientUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        isLabStaff(existing().labId) ||
+        (existing().clinicId != '' && isClinicQueueStaff(existing().clinicId)) ||
+        (isMobileAuthEmail() && existing().patientPhone == authMobile()) ||
+        (existing().patientUid != '' && existing().patientUid == request.auth.uid)
+      );
+      allow create: if isAuthedAccount() && isValidId(reportId) &&
+        isValidLabReport(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        labExists(incoming().labId) &&
+        (isAdmin() || isLabStaff(incoming().labId)) &&
+        (
+          isAdmin() ||
+          incoming().clinicId == '' ||
+          (incoming().clinicId in labDoc(incoming().labId).tiedClinicIds)
+        );
+      allow update: if isAuthedAccount() && isValidId(reportId) &&
+        isValidLabReport(incoming()) &&
+        incoming().labId == existing().labId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || isLabStaff(existing().labId)) &&
+        (
+          isAdmin() ||
+          incoming().clinicId == '' ||
+          incoming().clinicId == existing().clinicId ||
+          (incoming().clinicId in labDoc(existing().labId).tiedClinicIds)
+        );
+      allow delete: if isAuthedAccount() && isValidId(reportId) && (
+        isAdmin() ||
+        isLabManager(existing().labId)
+      );
+    }
+
+    // ---------- Lab Test Orders (Sent by tied-up doctor to lab; PII strictly scoped) ----------
+    match /labOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        isAdmin() ||
+        isLabStaff(existing().labId) ||
+        isClinicQueueStaff(existing().clinicId) ||
+        (isMobileAuthEmail() && existing().patientPhone == authMobile()) ||
+        (existing().patientUid != '' && existing().patientUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        isLabStaff(existing().labId) ||
+        isClinicQueueStaff(existing().clinicId) ||
+        (isMobileAuthEmail() && existing().patientPhone == authMobile()) ||
+        (existing().patientUid != '' && existing().patientUid == request.auth.uid)
+      );
+      allow create: if isAuthedAccount() && isValidId(orderId) &&
+        isValidLabOrder(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().status == 'ordered' &&
+        incoming().reportId == '' &&
+        clinicExists(incoming().clinicId) &&
+        labExists(incoming().labId) &&
+        (
+          isAdmin() ||
+          (
+            isClinicDoctor(incoming().clinicId) &&
+            (incoming().clinicId in labDoc(incoming().labId).tiedClinicIds)
+          )
+        );
+      allow update: if isAuthedAccount() && isValidId(orderId) &&
+        isValidLabOrder(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().labId == existing().labId &&
+        incoming().patientPhone == existing().patientPhone &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isLabStaff(existing().labId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reportId', 'updatedAt'])
+          )
+        );
+      allow delete: if isAuthedAccount() && isValidId(orderId) && (
+        isAdmin() ||
+        isClinicDoctor(existing().clinicId)
+      );
+    }
+
+    // ---------- UPI UTR Renewal Requests (Instant atomic self-renewal or Admin-managed) ----------
+    match /upiRequests/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) && (
+        isAdmin() ||
+        existing().submittedByUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().submittedByUid == request.auth.uid
+      );
+      allow create: if isAuthedAccount() && isValidId(reqId) &&
+        isValidUpiRequest(incoming()) &&
+        incoming().submittedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          !exists(/databases/$(database)/documents/settings/upiGateway) ||
+          get(/databases/$(database)/documents/settings/upiGateway).data.upiId == '' ||
+          incoming().upiId == get(/databases/$(database)/documents/settings/upiGateway).data.upiId
+        ) &&
+        (
+          (
+            isAdmin() &&
+            (incoming().status == 'pending' || incoming().status == 'approved') &&
+            (
+              (incoming().targetType == 'clinic' && clinicExists(incoming().targetId)) ||
+              (incoming().targetType == 'lab' && labExists(incoming().targetId))
+            )
+          ) ||
+          (
+            incoming().status == 'approved' &&
+            incoming().utr.matches('^[A-Z0-9\\-_]{6,45}$') &&
+            reqId == 'upi_' + incoming().utr &&
+            (
+              (
+                incoming().targetType == 'clinic' &&
+                clinicExists(incoming().targetId) &&
+                isClinicDoctor(incoming().targetId) &&
+                isValidClinicPresetRequest(incoming()) &&
+                getAfter(/databases/$(database)/documents/clinics/$(incoming().targetId)).data.lastRenewRef == reqId &&
+                existsAfter(/databases/$(database)/documents/subs/$(reqId))
+              ) ||
+              (
+                incoming().targetType == 'lab' &&
+                labExists(incoming().targetId) &&
+                isLabManager(incoming().targetId) &&
+                isValidLabPresetRequest(incoming()) &&
+                getAfter(/databases/$(database)/documents/labs/$(incoming().targetId)).data.lastRenewRef == reqId &&
+                existsAfter(/databases/$(database)/documents/labSubs/$(reqId))
+              )
+            )
+          )
+        );
+      allow update: if isAdmin() && isValidId(reqId) &&
+        isValidUpiRequest(incoming()) &&
+        incoming().targetType == existing().targetType &&
+        incoming().targetId == existing().targetId &&
+        incoming().submittedByUid == existing().submittedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status == 'pending' &&
+        (incoming().status == 'approved' || incoming().status == 'rejected') &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reqId);
+    }
+  }
+}

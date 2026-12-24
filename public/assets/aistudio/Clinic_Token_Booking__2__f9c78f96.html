@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clinic Token Booking</title>
+<meta name="claude:search" content="Multi-clinic doctor appointment app. Clinics can be added with their own doctor, fee and timings. Patients pick a clinic, book a numbered queue token for a day and session, pay online (UPI, card) or at the clinic, and view their past medicines and treatments. A doctor panel manages the live queue, writes consultation records and reviews patient history and payments. Clean teal medical look; similar to OPD appointment apps.">
+<style>
+:root{--bg:#f4f8f8;--card:#fff;--ink:#12292b;--mut:#5d7274;--line:#dbe6e6;--pri:#0f7b7b;--pri2:#0a5c5c;--soft:#e2f3f2;--ok:#1b8a4b;--warn:#b7791f;--bad:#c0392b}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1819;--card:#152426;--ink:#e6f1f1;--mut:#8fa9ab;--line:#26393b;--pri:#3cb6b0;--pri2:#2e948f;--soft:#173a3a;--ok:#4cc27f;--warn:#e0a63f;--bad:#ec7063}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<style>
+header{background:var(--pri);color:#fff;padding:14px 16px}
+header .in,main{max-width:980px;margin:0 auto}
+header h1{margin:0;font-size:20px}header p{margin:2px 0 0;opacity:.9;font-size:13px}
+nav{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+nav button{background:rgba(255,255,255,.15);color:#fff;border:0;padding:8px 14px;border-radius:20px;font:inherit;cursor:pointer}
+nav button.side{margin-left:auto;background:transparent;border:1px solid rgba(255,255,255,.5)}nav button.cta{background:#ffd23f;color:#1d2b00;font-weight:800;font-size:16px;padding:10px 22px;box-shadow:0 2px 8px rgba(0,0,0,.25)}nav button.cta:not(.on){animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,210,63,.35)}}
+nav button.on{background:#fff;color:var(--pri2);font-weight:600}
+nav button.cta.on{background:#ffd23f;color:#1d2b00;font-weight:800;outline:3px solid #fff}
+main{padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+h2{margin:0 0 10px;font-size:18px}h3{margin:14px 0 6px;font-size:15px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--bg);color:var(--ink)}
+textarea{min-height:64px;resize:vertical}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+button.b{background:var(--pri);color:#fff;border:0;padding:10px 16px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+button.b:hover{background:var(--pri2)}button.b:disabled{opacity:.5;cursor:default}
+button.g{background:transparent;color:var(--pri);border:1px solid var(--pri);padding:6px 10px;border-radius:8px;font:inherit;cursor:pointer;font-size:13px}
+button.g.red{color:var(--bad);border-color:var(--bad)}
+.chip{display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px;font-weight:600;background:var(--soft);color:var(--pri2)}
+.chip.ok{background:rgba(27,138,75,.14);color:var(--ok)}.chip.warn{background:rgba(183,121,31,.15);color:var(--warn)}.chip.bad{background:rgba(192,57,43,.14);color:var(--bad)}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.slot{border:2px solid var(--line);border-radius:10px;padding:10px;cursor:pointer}
+.slot.on{border-color:var(--pri);background:var(--soft)}.slot.full{opacity:.5;cursor:not-allowed}
+.slot b{display:block}.slot small{color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:600;font-size:12px}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.tabs button{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:8px;font:inherit;cursor:pointer}.tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow:auto;z-index:9}
+.modal{background:var(--card);border-radius:14px;max-width:640px;width:100%;padding:18px;border:1px solid var(--line)}
+.tok{text-align:center;padding:18px;border:2px dashed var(--pri);border-radius:14px;background:var(--soft)}
+.tok .n{font-size:64px;font-weight:800;color:var(--pri2);line-height:1}
+.rec{border-left:3px solid var(--pri);padding:4px 0 4px 12px;margin:10px 0}
+.mut{color:var(--mut);font-size:13px}.right{text-align:right}.flex{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.stat{flex:1;min-width:120px;background:var(--soft);border-radius:10px;padding:10px}.stat b{font-size:22px;display:block}
+.note{background:rgba(183,121,31,.12);border:1px solid var(--warn);color:var(--ink);border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}
+.medrow{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;gap:6px}.medw{margin-bottom:8px}.hint{font-size:12px;min-height:16px;color:var(--mut)}.hint.bad{color:var(--bad)}.hint.warnt{color:var(--warn)}.hint.okt{color:var(--ok)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;max-height:130px;overflow:auto}.chipb{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:16px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}.chipb.low{border-color:var(--warn)}.chipb.out{border-color:var(--bad);color:var(--bad);text-decoration:line-through}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.cc{border:1px solid var(--line);border-radius:10px;padding:12px}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:20;max-width:90%}
+</style>
+</head>
+<body>
+<header><div class="in">
+<h1>Clinic Token Booking</h1><p id="hSub"></p>
+<nav id="nav">
+<button data-t="book" class="cta">Book token</button><button data-t="my">My tokens &amp; history</button><button data-t="doc">Doctor panel</button><button data-t="clinics" class="side">Clinics</button>
+</nav></div></header>
+<main id="app"></main>
+<div id="layer"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,8).toUpperCase();
+const KEY='clinic_v1';let mem=null;
+function pd(n){const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString('en-CA')}
+const STARTER=[['Paracetamol 650 mg','tablets',200,30],['Paracetamol 500 mg','tablets',200,30],['Ibuprofen 400 mg','tablets',80,20],['Cetirizine 10 mg','tablets',120,20],['Amoxicillin 500 mg','capsules',90,20],['Azithromycin 500 mg','tablets',40,10],['Pantoprazole 40 mg','tablets',100,20],['Amlodipine 5 mg','tablets',150,30],['Metformin 500 mg','tablets',120,30],['Ambroxol syrup 100 ml','bottles',25,5],['ORS sachet','sachets',60,15],['Vitamin D3 60000 IU','sachets',30,8]];
+const mkStock=(n,u,q,l)=>({id:'m'+Math.random().toString(36).slice(2,8),name:n,unit:u,qty:q,low:l});
+const mkClinic=o=>Object.assign({id:'c'+uid(),name:'',doctor:'',spec:'',city:'',address:'',phone:'',fee:300,max:20,morning:'09:00 – 13:00',evening:'17:00 – 20:00',pin:'1234',staff:[],stock:[],sub:null},o);
+const defaults=()=>({clinics:[mkClinic({id:'c1',name:'City Care Clinic',doctor:'Dr. A. Sharma',spec:'General Physician (MBBS, MD)',city:'Kolkata',address:'12 Park Street',phone:'9800000001',sub:{plan:'Yearly',expires:pd(365),suspended:false},stock:STARTER.map(x=>mkStock(...x)),staff:[{id:'s1',name:'Dr. A. Sharma',role:'doctor',pin:'1234'},{id:'s2',name:'Reena',role:'cashier',pin:'2222'},{id:'s3',name:'Priya',role:'rec1',pin:'3333'}]})],tokens:[],records:[],admin:{pin:'9999'},subs:[]});
+function load(){try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);
+ if(d.s&&!d.clinics){d.clinics=[Object.assign(mkClinic({id:'c1'}),d.s,{name:d.s.clinic||'Clinic'})];delete d.s;d.tokens.forEach(t=>t.clinic='c1');d.records.forEach(t=>t.clinic='c1')}
+ d.clinics.forEach(c=>{(c.staff||[]).forEach(x=>{if(x.role==='admin')x.role='doctor';if(x.role==='reception')x.role='cashier'})});
+ d.clinics.forEach(c=>{if(!c.stock)c.stock=[];if(!c.sub)c.sub={plan:'Free trial (14 days)',expires:pd(30),suspended:false}});if(!d.admin)d.admin={pin:'9999'};if(!d.subs)d.subs=[];
+ d.clinics.forEach(c=>{if(!c.staff||!c.staff.length)c.staff=[{id:'s'+uid(),name:c.doctor||'Admin',role:'doctor',pin:c.pin||'1234'}]});
+ return d}}catch(e){}return mem||defaults()}
+let D=load();
+function save(){mem=D;try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}}
+const ds=d=>d.toLocaleDateString('en-CA');
+const today=()=>ds(new Date());
+const addDays=n=>{const d=new Date();d.setDate(d.getDate()+n);return ds(d)};
+const fmt=d=>new Date(d+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+const inr=n=>'₹'+Number(n||0).toLocaleString('en-IN');
+const sessName={morning:'Morning',evening:'Evening'};
+const cl=id=>D.clinics.find(c=>c.id===id)||{name:'(removed clinic)',doctor:'',spec:'',city:'',address:'',phone:'',fee:0,max:0,morning:'',evening:'',pin:'',staff:[],stock:[],sub:null};
+const clLabel=c=>c.name+(c.city?' – '+c.city:'');
+const st=window.claude&&window.claude.hot;
+let S=(st&&st.data)||{};S.tab=S.tab||'book';S.dtab=S.dtab||'queue';S.auth=false;S.phone=null;S.qdate=today();S.dcid=null;S.pre=null;S.admin=false;
+function snap(){try{st&&st.snapshot&&st.snapshot(()=>({tab:S.tab,dtab:S.dtab}))}catch(e){}}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),3200)}
+function close(){$('#layer').innerHTML=''}
+function modal(html){$('#layer').innerHTML='<div class="ov"><div class="modal">'+html+'</div></div>'}
+const used=(cid,date,sess)=>D.tokens.filter(t=>t.clinic===cid&&t.date===date&&t.session===sess&&t.status!=='cancelled').length;
+const histOf=(p,cid)=>D.records.filter(r=>r.phone===p&&(!cid||r.clinic===cid)).sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
+const chipPay=t=>t.pay==='paid'?'<span class="chip ok">'+(t.at==='clinic'?'Paid at clinic · ':'Paid online · ')+esc(t.method.toUpperCase())+'</span>':'<span class="chip warn">Pay at clinic · '+inr(t.fee)+' due</span>';
+const chipSt=s=>({waiting:'<span class="chip">Waiting</span>',inroom:'<span class="chip warn">In consultation</span>',done:'<span class="chip ok">Done</span>',cancelled:'<span class="chip bad">Cancelled</span>',noshow:'<span class="chip bad">No-show</span>'})[s]||'';
+const roleName={doctor:'Doctor',cashier:'Cashier',rec1:'Receptionist 1',rec2:'Receptionist 2',rec3:'Receptionist 3'};
+const staffOpts=cid=>(cl(cid).staff||[]).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+roleName[x.role]+')</option>').join('');
+const me=()=>(cl(S.dcid).staff||[]).find(x=>x.id===S.sid)||{};
+const tabsFor=r=>r==='doctor'?[['queue','Queue'],['pts','Patients'],['hist','Treatment history'],['stock','Stock'],['pay','Payments'],['staff','Staff'],['set','Settings']]:r==='cashier'?[['pay','Payments']]:[['queue','Queue'],['pts','Patients'],['hist','Treatment history'],['stock','Stock']];
+const PLANS={trial:{name:'Free trial (14 days)',days:14,price:0},m1:{name:'Monthly',months:1,price:999},m3:{name:'Quarterly',months:3,price:2699},m12:{name:'Yearly',months:12,price:9999}};
+const isActive=c=>!!(c.sub&&!c.sub.suspended&&c.sub.expires>=today());
+const activeClinics=()=>D.clinics.filter(isActive);
+const addMonths=(d,n)=>{const x=new Date(d+'T00:00');x.setMonth(x.getMonth()+n);return ds(x)};
+const daysLeft=c=>c.sub?Math.round((new Date(c.sub.expires+'T00:00')-new Date(today()+'T00:00'))/864e5):-1;
+function subChip(c){if(!c.sub)return '<span class="chip bad">No plan</span>';if(c.sub.suspended)return '<span class="chip bad">Suspended</span>';const d=daysLeft(c);return d<0?'<span class="chip bad">Expired</span>':d<=7?'<span class="chip warn">Expires in '+d+' day'+(d===1?'':'s')+'</span>':'<span class="chip ok">Active</span>'}
+function applyPlan(c,key,method,ref){const p=PLANS[key],base=c.sub&&c.sub.expires>=today()?c.sub.expires:today();
+ let to;if(p.days){const x=new Date(base+'T00:00');x.setDate(x.getDate()+p.days);to=ds(x)}else to=addMonths(base,p.months);
+ c.sub={plan:p.name,expires:to,suspended:false};
+ D.subs.push({id:uid(),clinic:c.id,clinicName:c.name,plan:p.name,amount:p.price,from:base,to,date:today(),method:method||'',ref:ref||''})}
+const clinicOpts=(sel,list)=>(list||D.clinics).map(c=>'<option value="'+esc(c.id)+'"'+(c.id===sel?' selected':'')+'>'+esc(clLabel(c))+(isActive(c)?'':' (subscription expired)')+'</option>').join('');
+
+function histHTML(phone,cid){
+ const rs=histOf(phone,cid);
+ if(!rs.length)return '<p class="mut">No consultation records yet.</p>';
+ return rs.map(r=>histRec(r,!cid)).join('');
+}
+function histRec(r,showClinic){
+ return '<div class="rec"><b>'+fmt(r.date)+'</b> — '+esc(r.diagnosis||'Consultation')+(showClinic?' <span class="chip">'+esc(cl(r.clinic).name)+'</span>':'')+
+  (r.vitals?'<div class="mut">Vitals: '+esc(r.vitals)+'</div>':'')+
+  (r.meds&&r.meds.length?'<table><tr><th>Medicine</th><th>Dose / frequency</th><th>Days</th></tr>'+r.meds.map(m=>'<tr><td>'+esc(m.n)+'</td><td>'+esc(m.d)+'</td><td>'+esc(m.days)+'</td></tr>').join('')+'</table>':'')+
+  (r.treatment?'<div><b>Treatment:</b> '+esc(r.treatment)+'</div>':'')+
+  (r.advice?'<div><b>Advice:</b> '+esc(r.advice)+'</div>':'')+
+  (r.follow?'<div class="mut">Follow-up: '+fmt(r.follow)+'</div>':'')+(r.by?'<div class="mut">'+(r.role&&r.role!=='doctor'?'Entered by '+esc(r.by)+' ('+esc(roleName[r.role]||r.role)+')':'Seen by '+esc(r.by))+'</div>':'')+'</div>';
+}
+
+/* ---------- CLINICS DIRECTORY (public) + APP ADMIN ---------- */
+const clinicCard=(c,adm)=>'<div class="cc"><b>'+esc(c.name)+'</b><div>'+esc(c.doctor)+'</div><div class="mut">'+esc(c.spec)+'</div>'+
+  '<div class="mut">'+esc([c.address,c.city].filter(Boolean).join(', '))+(c.phone?' · '+esc(c.phone):'')+'</div>'+
+  '<div class="mut">Morning '+esc(c.morning)+' · Evening '+esc(c.evening)+'</div>'+
+  '<div class="flex" style="margin-top:8px"><span class="chip">Fee '+inr(c.fee)+'</span><button class="b" data-bk="'+esc(c.id)+'">Book token</button><button class="g" data-mg="'+esc(c.id)+'">Staff login</button></div></div>';
+function wireCards(){
+ document.querySelectorAll('[data-bk]').forEach(b=>b.onclick=()=>{B.cid=b.dataset.bk;S.tab='book';render()});
+ document.querySelectorAll('[data-mg]').forEach(b=>b.onclick=()=>{S.pre=b.dataset.mg;S.tab='doc';render()});
+}
+function viewClinics(){
+ if(S.admin)return viewAdmin();
+ const L=activeClinics();
+ $('#app').innerHTML='<div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">Clinics ('+L.length+')</h2><button class="g" id="adm" style="margin-left:auto">App admin</button></div>'+
+  (L.length?'<div class="cgrid">'+L.map(c=>clinicCard(c)).join('')+'</div>':'<p class="mut">No clinics are available right now.</p>')+'</div>';
+ wireCards();
+ $('#adm').onclick=()=>{modal('<h2>App admin login</h2><label>Admin PIN</label><input id="ap1" type="password" autocomplete="off"><div class="note">Demo admin PIN: 9999. Only the app admin can add clinics and manage subscriptions.</div><div class="flex"><button class="b" id="y">Log in</button><button class="g" id="n">Cancel</button></div>');
+  $('#n').onclick=close;const go=()=>{if($('#ap1').value===D.admin.pin){S.admin=true;close();render()}else toast('Wrong PIN')};
+  $('#y').onclick=go;$('#ap1').onkeydown=e=>{if(e.key==='Enter')go()};$('#ap1').focus()};
+}
+function planOpts(withTrial){return Object.keys(PLANS).filter(k=>withTrial||k!=='trial').map(k=>'<option value="'+k+'">'+esc(PLANS[k].name)+(PLANS[k].price?' · '+inr(PLANS[k].price):' · Free')+'</option>').join('')}
+function viewAdmin(){
+ const f=(id,l,ph,t,v)=>'<div><label>'+l+'</label><input id="'+id+'" type="'+(t||'text')+'" placeholder="'+(ph||'')+'" value="'+esc(v==null?'':v)+'" autocomplete="off"></div>';
+ const act=D.clinics.filter(isActive).length,rev=D.subs.reduce((a,x)=>a+x.amount,0);
+ $('#app').innerHTML='<div class="flex" style="justify-content:space-between;margin-bottom:10px"><div><b>App admin</b> <span class="chip">Full access</span></div><div class="flex"><button class="g" id="apin">Change admin PIN</button><button class="g" id="alo">Log out</button></div></div>'+
+ '<div class="card"><div class="flex"><div class="stat"><b>'+D.clinics.length+'</b>Clinics</div><div class="stat"><b>'+act+'</b>Active (visible to patients)</div><div class="stat"><b>'+(D.clinics.length-act)+'</b>Expired / suspended (hidden)</div><div class="stat"><b>'+inr(rev)+'</b>Subscription revenue</div></div></div>'+
+ '<div class="card"><div class="flex" style="margin-bottom:10px"><h2 style="margin:0">All clinics</h2><button class="b" id="kshow" style="margin-left:auto">+ Add a clinic</button></div>'+
+ (D.clinics.length?'<table><tr><th>Clinic</th><th>Plan</th><th>Valid till</th><th>Status</th><th></th></tr>'+D.clinics.map(c=>'<tr><td><b>'+esc(c.name)+'</b><br><span class="mut">'+esc(c.doctor)+(c.city?' · '+esc(c.city):'')+'</span></td><td>'+esc(c.sub?c.sub.plan:'—')+'</td><td>'+(c.sub?fmt(c.sub.expires):'—')+'</td><td>'+subChip(c)+'</td><td class="right"><button class="b" data-rn="'+esc(c.id)+'">Renew</button> <button class="g" data-sp="'+esc(c.id)+'">'+(c.sub&&c.sub.suspended?'Reactivate':'Suspend')+'</button> <button class="g red" data-dc="'+esc(c.id)+'">Delete</button></td></tr>').join('')+'</table>':'<p class="mut">No clinics yet.</p>')+'<p class="mut">Clinics whose subscription has expired, or that are suspended, disappear from the patient-facing list and booking until renewed. Their data is kept.</p></div>'+
+ '<div class="card" id="kform" hidden><div class="flex"><h2 style="margin:0">Add a clinic</h2><button class="g" id="khide" style="margin-left:auto">Close</button></div><p class="mut">Register a clinic with its own doctor, fee, timings and subscription. The doctor gets full access with the PIN you set and can add cashiers, receptionists and other doctors.</p>'+
+ '<div class="row">'+f('k1','Clinic name *')+f('k2','Doctor name *')+f('k3','Speciality','e.g. Pediatrician (MBBS, DCH)')+f('k4','City')+f('k5','Address')+f('k6','Clinic phone','10 digits','tel')+
+ f('k7','Consultation fee (₹)','','number',300)+f('k8','Tokens per session','','number',20)+f('k9','Morning timing','','text','09:00 – 13:00')+f('k10','Evening timing','','text','17:00 – 20:00')+f('k11','Doctor PIN * (4+ characters)','','password')+
+ '<div><label>Subscription plan</label><select id="k12">'+planOpts(true)+'</select></div><div><label>Subscription received via</label><select id="k13"><option>UPI</option><option>Bank transfer</option><option>Cash</option></select></div></div>'+
+ '<div class="flex" style="margin-top:14px"><button class="b" id="kadd">Add clinic</button></div></div>'+
+ '<div class="card"><h2>Subscription payments</h2>'+(D.subs.length?'<table><tr><th>Date</th><th>Clinic</th><th>Plan</th><th>Period</th><th>Via</th><th class="right">Amount</th></tr>'+D.subs.slice().reverse().slice(0,20).map(x=>'<tr><td>'+fmt(x.date)+'</td><td>'+esc(x.clinicName)+'</td><td>'+esc(x.plan)+'</td><td>'+fmt(x.from)+' → '+fmt(x.to)+'</td><td>'+esc(x.method||'—')+(x.ref?' · '+esc(x.ref):'')+'</td><td class="right">'+inr(x.amount)+'</td></tr>').join('')+'</table>':'<p class="mut">No subscription payments recorded yet.</p>')+'</div>';
+ $('#alo').onclick=()=>{S.admin=false;render()};
+ $('#apin').onclick=()=>{modal('<h2>Change admin PIN</h2><label>New PIN (4+ characters)</label><input id="np" type="password" autocomplete="off"><div class="flex" style="margin-top:12px"><button class="b" id="y">Save PIN</button><button class="g" id="n">Cancel</button></div>');
+  $('#n').onclick=close;$('#y').onclick=()=>{const p=$('#np').value.trim();if(p.length<4)return toast('PIN needs 4+ characters');D.admin.pin=p;save();close();toast('Admin PIN updated')}};
+ $('#kshow').onclick=()=>{$('#kform').hidden=false;$('#kshow').hidden=true;$('#kform').scrollIntoView({behavior:'smooth',block:'start'})};
+ $('#khide').onclick=()=>{$('#kform').hidden=true;$('#kshow').hidden=false};
+ $('#kadd').onclick=()=>{
+  const v=i=>$('#'+i).value.trim();
+  if(!v('k1'))return toast('Clinic name is required');
+  if(!v('k2'))return toast('Doctor name is required');
+  if(v('k6')&&!/^\d{10}$/.test(v('k6')))return toast('Clinic phone must be 10 digits');
+  if(v('k11').length<4)return toast('PIN needs 4 or more characters');
+  const c=mkClinic({name:v('k1'),doctor:v('k2'),spec:v('k3'),city:v('k4'),address:v('k5'),phone:v('k6'),fee:Math.max(0,+v('k7')||0),max:Math.max(1,+v('k8')||1),morning:v('k9')||'09:00 – 13:00',evening:v('k10')||'17:00 – 20:00',staff:[{id:'s'+uid(),name:v('k2'),role:'doctor',pin:v('k11')}]});
+  D.clinics.push(c);applyPlan(c,v('k12'),v('k13'),'');save();B.cid=c.id;head();toast(c.name+' added with '+PLANS[v('k12')].name+' plan');viewAdmin();window.scrollTo(0,0);
+ };
+ document.querySelectorAll('[data-rn]').forEach(b=>b.onclick=()=>{const c=cl(b.dataset.rn);
+  modal('<h2>Renew subscription</h2><div class="mut">'+esc(c.name)+' · currently '+(c.sub?esc(c.sub.plan)+', valid till '+fmt(c.sub.expires):'no plan')+'</div>'+
+   '<label>Plan</label><select id="rp">'+planOpts(false)+'</select><label>Payment received via</label><select id="rm"><option>UPI</option><option>Bank transfer</option><option>Cash</option></select><label>Reference (optional)</label><input id="rr" autocomplete="off">'+
+   '<div class="note">The new period starts from the current expiry date if the plan is still running, otherwise from today.</div>'+
+   '<div class="flex" style="margin-top:12px"><button class="b" id="y">Confirm payment &amp; renew</button><button class="g" id="n">Cancel</button></div>');
+  $('#n').onclick=close;$('#y').onclick=()=>{applyPlan(c,$('#rp').value,$('#rm').value,$('#rr').value.trim());save();close();head();toast(c.name+' renewed till '+fmt(c.sub.expires));viewAdmin()}});
+ document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{const c=cl(b.dataset.sp);if(!c.sub)c.sub={plan:'—',expires:today(),suspended:false};c.sub.suspended=!c.sub.suspended;save();head();viewAdmin()});
+ document.querySelectorAll('[data-dc]').forEach(b=>b.onclick=()=>{const c=cl(b.dataset.dc);
+  modal('<h2>Delete '+esc(c.name)+'?</h2><p>This also deletes its tokens, payments and patient records. It cannot be undone. To hide a clinic temporarily, use Suspend instead.</p><div class="flex"><button class="b" id="y">Delete clinic</button><button class="g" id="n">Keep</button></div>');
+  $('#n').onclick=close;$('#y').onclick=()=>{const id=c.id;D.clinics=D.clinics.filter(x=>x.id!==id);D.tokens=D.tokens.filter(t=>t.clinic!==id);D.records=D.records.filter(r=>r.clinic!==id);save();close();head();toast('Clinic deleted');viewAdmin()}});
+}
+
+/* ---------- PATIENT: BOOK ---------- */
+let B={date:today(),sess:'morning',cid:null};
+function bcid(){const L=activeClinics();if(!L.some(c=>c.id===B.cid))B.cid=L[0]&&L[0].id;return B.cid}
+function viewBook(){
+ if(!activeClinics().length){$('#app').innerHTML='<div class="card"><p>No clinics are available for booking right now.</p></div>';return}
+ const days=[...Array(7)].map((_,i)=>addDays(i));
+ $('#app').innerHTML='<div class="card"><h2>Book a token</h2>'+
+ '<label>Clinic</label><select id="bc">'+clinicOpts(bcid(),activeClinics())+'</select><div id="cinfo" class="mut" style="margin-top:6px"></div>'+
+ '<div class="row"><div><label>Patient name</label><input id="bn" autocomplete="name"></div><div><label>Mobile number</label><input id="bp" inputmode="numeric" maxlength="10" placeholder="10 digits"></div></div>'+
+ '<div class="row"><div><label>Age</label><input id="ba" type="number" min="0" max="120"></div><div><label>Gender</label><select id="bg"><option>Female</option><option>Male</option><option>Other</option></select></div>'+
+ '<div><label>Date</label><select id="bd">'+days.map(d=>'<option value="'+d+'">'+(d===today()?'Today – ':'')+fmt(d)+'</option>').join('')+'</select></div></div>'+
+ '<label>Session</label><div class="slots" id="slots"></div>'+
+ '<label>Reason for visit</label><textarea id="br" placeholder="e.g. fever for 3 days, follow-up, BP check"></textarea>'+
+ '<div class="flex" style="margin-top:14px"><button class="b" id="go"></button></div></div>';
+ $('#bd').value=B.date;$('#bd').onchange=e=>{B.date=e.target.value;drawSlots()};
+ $('#bc').onchange=e=>{B.cid=e.target.value;drawBookInfo()};
+ $('#go').onclick=startBooking;drawBookInfo();
+}
+function drawBookInfo(){
+ const c=cl(bcid());
+ $('#cinfo').textContent=[c.doctor,c.spec,[c.address,c.city].filter(Boolean).join(', '),c.phone].filter(Boolean).join(' · ');
+ $('#go').textContent='Continue to payment · '+inr(c.fee);drawSlots();
+}
+function drawSlots(){
+ const c=cl(bcid());
+ $('#slots').innerHTML=['morning','evening'].map(k=>{
+  const left=c.max-used(c.id,B.date,k),full=left<=0;
+  return '<div class="slot'+(B.sess===k?' on':'')+(full?' full':'')+'" data-k="'+k+'"><b>'+sessName[k]+'</b><small>'+esc(c[k])+'</small><br><small>'+(full?'Full':left+' tokens left')+'</small></div>'}).join('');
+ document.querySelectorAll('.slot').forEach(el=>el.onclick=()=>{if(!el.classList.contains('full')){B.sess=el.dataset.k;drawSlots()}});
+}
+function startBooking(){
+ const c=cl(bcid());
+ const name=$('#bn').value.trim(),phone=$('#bp').value.trim(),age=$('#ba').value;
+ if(!name)return toast('Please enter patient name');
+ if(!/^\d{10}$/.test(phone))return toast('Enter a valid 10-digit mobile number');
+ if(!age)return toast('Please enter age');
+ if(c.max-used(c.id,B.date,B.sess)<=0)return toast('That session is full. Pick another.');
+ const draft={clinic:c.id,name,phone,age,gender:$('#bg').value,reason:$('#br').value.trim(),date:B.date,session:B.sess,fee:c.fee};
+ openPay(draft.fee,(method,pay,txn)=>{
+  if(c.max-used(c.id,draft.date,draft.session)<=0){toast('Sorry, last token just got taken');return}
+  const no=D.tokens.filter(t=>t.clinic===c.id&&t.date===draft.date&&t.session===draft.session).length+1;
+  const t=Object.assign({},draft,{id:uid(),no,method,pay,txn,status:'waiting',created:Date.now()});
+  D.tokens.push(t);save();showTicket(t);
+ },c.name+' · '+fmt(draft.date)+', '+sessName[draft.session]);
+}
+function showTicket(t){
+ const c=cl(t.clinic);
+ const ahead=D.tokens.filter(x=>x.clinic===t.clinic&&x.date===t.date&&x.session===t.session&&x.status==='waiting'&&x.no<t.no).length;
+ modal('<div class="tok"><div class="mut">Your token number</div><div class="n">'+t.no+'</div>'+
+ '<div><b>'+esc(t.name)+'</b></div><div>'+fmt(t.date)+' · '+sessName[t.session]+' ('+esc(c[t.session])+')</div>'+
+ '<div class="mut">'+esc(c.doctor)+' · '+esc(c.name)+'</div><div class="mut">'+esc([c.address,c.city].filter(Boolean).join(', '))+'</div><div style="margin-top:8px">'+chipPay(t)+'</div>'+
+ (t.txn?'<div class="mut">Txn ID: '+esc(t.txn)+'</div>':'')+
+ '<div class="mut">Booking ID: '+esc(t.id)+' · '+ahead+' patient(s) ahead of you right now</div></div>'+
+ '<div class="flex" style="margin-top:12px"><button class="b" id="x1">Done</button><button class="g" id="x2">Copy details</button></div>');
+ $('#x1').onclick=()=>{close();S.tab='my';S.phone=null;render()};
+ $('#x2').onclick=()=>{const txt=c.name+' | Token '+t.no+' | '+fmt(t.date)+' '+sessName[t.session]+' | '+t.name+' | ID '+t.id;
+  try{navigator.clipboard.writeText(txt).then(()=>toast('Copied'),()=>toast(txt))}catch(e){toast(txt)}};
+}
+
+/* ---------- PAYMENT (demo gateway) ---------- */
+function openPay(amount,done,title){
+ modal('<h2>Payment</h2><p class="mut">'+esc(title||'')+'</p>'+
+ '<div class="note">Demo mode: no real money moves. Connect a gateway such as Razorpay or PhonePe to take live payments.</div>'+
+ '<div class="tabs" id="pm"><button data-m="upi" class="on">UPI</button><button data-m="card">Card</button><button data-m="cash">Pay at clinic</button></div>'+
+ '<div id="pf"></div><div class="flex" style="margin-top:14px"><button class="b" id="pay">Pay '+inr(amount)+'</button><button class="g" id="pc">Cancel</button></div>');
+ let m='upi';
+ const draw=()=>{document.querySelectorAll('#pm button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  $('#pf').innerHTML=m==='upi'?'<label>UPI ID</label><input id="u" placeholder="name@bank" autocomplete="off">':
+  m==='card'?'<label>Card number</label><input id="cn" inputmode="numeric" maxlength="19" placeholder="1234 5678 9012 3456" autocomplete="off"><div class="row"><div><label>Expiry (MM/YY)</label><input id="ce" maxlength="5" placeholder="MM/YY" autocomplete="off"></div><div><label>CVV</label><input id="cv" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></div></div>':
+  '<p>Reserve your token now and pay '+inr(amount)+' at the clinic counter (cash or UPI) before you see the doctor.</p>';
+  $('#pay').textContent=m==='cash'?'Reserve token':'Pay '+inr(amount)};
+ document.querySelectorAll('#pm button').forEach(b=>b.onclick=()=>{m=b.dataset.m;draw()});
+ draw();$('#pc').onclick=close;
+ $('#pay').onclick=()=>{
+  if(m==='upi'&&!/^[\w.\-]{2,}@[a-z]{2,}$/i.test($('#u').value.trim()))return toast('Enter a valid UPI ID');
+  if(m==='card'){if($('#cn').value.replace(/\s/g,'').length<13)return toast('Enter a valid card number');
+   if(!/^(0[1-9]|1[0-2])\/\d\d$/.test($('#ce').value))return toast('Expiry should be MM/YY');
+   if($('#cv').value.length<3)return toast('Enter CVV')}
+  if(m==='cash'){close();done('cash','pending','');return}
+  $('#pay').disabled=true;$('#pay').textContent='Processing…';
+  setTimeout(()=>{close();done(m,'paid','TXN'+Date.now().toString().slice(-8)+uid().slice(0,3))},1200);
+ };
+}
+
+/* ---------- PATIENT: MY TOKENS ---------- */
+let otp=null,otpPhone=null;
+function viewMy(){
+ if(!S.phone){
+  $('#app').innerHTML='<div class="card"><h2>My tokens &amp; history</h2><p class="mut">Enter your mobile number to see your tokens, medicines and treatment history across all clinics.</p>'+
+  '<label>Mobile number</label><input id="mp" inputmode="numeric" maxlength="10"><div id="otpbox"></div>'+
+  '<div class="flex" style="margin-top:12px"><button class="b" id="mo">Send OTP</button></div></div>';
+  $('#mo').onclick=()=>{const p=$('#mp').value.trim();if(!/^\d{10}$/.test(p))return toast('Enter a valid 10-digit number');
+   otp=String(1000+Math.floor(Math.random()*9000));otpPhone=p;
+   $('#otpbox').innerHTML='<div class="note">Demo: a real app sends this by SMS. Your OTP is <b>'+otp+'</b></div><label>Enter OTP</label><input id="ov" inputmode="numeric" maxlength="4"><div style="margin-top:10px"><button class="b" id="vo">Verify</button></div>';
+   $('#vo').onclick=()=>{if($('#ov').value===otp&&otpPhone===p){S.phone=p;otp=null;render()}else toast('Wrong OTP')}};
+  return;
+ }
+ const p=S.phone,mine=D.tokens.filter(t=>t.phone===p).sort((a,b)=>b.date.localeCompare(a.date)||b.no-a.no);
+ $('#app').innerHTML='<div class="card"><div class="flex" style="justify-content:space-between"><h2 style="margin:0">Tokens for '+esc(p)+'</h2><button class="g" id="lo">Log out</button></div>'+
+ (mine.length?'<table><tr><th>Token</th><th>Clinic</th><th>Date</th><th>Patient</th><th>Status</th><th>Payment</th><th></th></tr>'+mine.map(t=>'<tr><td><b>#'+t.no+'</b></td><td>'+esc(cl(t.clinic).name)+'</td><td>'+fmt(t.date)+'<br><span class="mut">'+sessName[t.session]+'</span></td><td>'+esc(t.name)+'</td><td>'+chipSt(t.status)+'</td><td>'+chipPay(t)+'</td><td class="right">'+
+  (t.status==='waiting'&&t.pay!=='paid'?'<button class="g" data-pay="'+t.id+'">Pay now</button> ':'')+
+  (t.status==='waiting'&&t.date>=today()?'<button class="g red" data-cx="'+t.id+'">Cancel</button>':'')+'</td></tr>').join('')+'</table>':'<p class="mut">No tokens yet. Use “Book token” to get one.</p>')+'</div>'+
+ '<div class="card"><h2>Medicine &amp; treatment history</h2>'+histHTML(p)+'</div>';
+ $('#lo').onclick=()=>{S.phone=null;render()};
+ document.querySelectorAll('[data-cx]').forEach(b=>b.onclick=()=>{const t=D.tokens.find(x=>x.id===b.dataset.cx);
+  if(t.pay==='paid'){t.refund=true}t.status='cancelled';save();toast(t.pay==='paid'?'Cancelled. Refund of '+inr(t.fee)+' will be processed (demo).':'Token cancelled');render()});
+ document.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{const t=D.tokens.find(x=>x.id===b.dataset.pay);
+  openPay(t.fee,(m,pay,txn)=>{if(pay==='paid'){t.pay='paid';t.method=m;t.txn=txn;save();toast('Payment received');render()}else render()},cl(t.clinic).name+' · Token #'+t.no+' · '+fmt(t.date))});
+}
+
+/* ---------- DOCTOR ---------- */
+function viewDoc(){
+ if(!S.auth){
+  const pre=D.clinics.some(c=>c.id===S.pre)?S.pre:(D.clinics[0]&&D.clinics[0].id);
+  $('#app').innerHTML='<div class="card" style="max-width:420px"><h2>Staff login</h2><label>Clinic</label><select id="lc">'+clinicOpts(pre)+'</select><label>Staff member</label><select id="ls"></select><label>PIN</label><input id="pin" type="password" autocomplete="off"><div class="note">Demo PINs for the sample clinic: Dr. A. Sharma (Doctor) 1234, Reena (Cashier) 2222, Priya (Receptionist 1) 3333. A production app needs real accounts on a server.</div><button class="b" id="li">Open panel</button></div>';
+  const fill=()=>{$('#ls').innerHTML=staffOpts($('#lc').value)};
+  $('#lc').onchange=fill;fill();
+  const go=()=>{const c=D.clinics.find(x=>x.id===$('#lc').value),m=c&&c.staff.find(x=>x.id===$('#ls').value);
+   if(c&&!isActive(c))return toast('This clinic\'s subscription has expired. Please contact the app admin to renew.');
+   if(m&&$('#pin').value===m.pin){S.auth=true;S.dcid=c.id;S.sid=m.id;render()}else toast('Wrong PIN')};
+  $('#li').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};return;
+ }
+ const c=cl(S.dcid),m=me(),tabs=tabsFor(m.role);
+ if(!tabs.some(t=>t[0]===S.dtab))S.dtab=tabs[0][0];
+ $('#app').innerHTML='<div class="flex" style="justify-content:space-between;margin-bottom:10px"><div><b>'+esc(c.name)+'</b> <span class="mut">· '+esc(m.name)+' <span class="chip">'+roleName[m.role]+'</span></span></div><span class="chip '+(daysLeft(c)<=7?'warn':'')+'">Plan valid till '+(c.sub?fmt(c.sub.expires):'—')+'</span> <button class="g" id="dl">Log out</button></div>'+
+ '<div class="tabs">'+tabs.map(t=>'<button data-d="'+t[0]+'" class="'+(S.dtab===t[0]?'on':'')+'">'+t[1]+'</button>').join('')+'</div><div id="dv"></div>';
+ document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{S.dtab=b.dataset.d;snap();viewDoc()});
+ $('#dl').onclick=()=>{S.auth=false;S.pre=S.dcid;S.dcid=null;S.sid=null;render()};
+ ({queue:dQueue,pts:dPts,hist:dHist,stock:dStock,pay:dPay,staff:dStaff,set:dSet})[S.dtab]();
+}
+function dStaff(){
+ const c=cl(S.dcid),m=me();
+ $('#dv').innerHTML='<div class="card"><h2>Staff ('+c.staff.length+')</h2><table><tr><th>Name</th><th>Role</th><th></th></tr>'+c.staff.map(x=>'<tr><td>'+esc(x.name)+(x.id===m.id?' <span class="chip">you</span>':'')+'</td><td>'+roleName[x.role]+'</td><td class="right"><button class="g" data-rp="'+esc(x.id)+'">Reset PIN</button> '+(x.id!==m.id?'<button class="g red" data-rm="'+esc(x.id)+'">Remove</button>':'')+'</td></tr>').join('')+'</table>'+
+ '<p class="mut">Doctor: full access (queue, medicine stock, consultations, patient history, payments, staff, settings). Receptionist 1, 2 and 3: front desk. They see the queue, can add walk-in tokens, add new medicines to the stock list (add only), mark no-shows, and enter medicine and treatment details on a token or in the Treatment history tab. They can view patient history but not payments. Cashier: Payments tab only, to mark tokens paid or unpaid.</p></div>'+
+ '<div class="card"><h2>Add staff member</h2><div class="row"><div><label>Name</label><input id="n1" autocomplete="off"></div><div><label>Role</label><select id="n2"><option value="rec1">Receptionist 1</option><option value="rec2">Receptionist 2</option><option value="rec3">Receptionist 3</option><option value="cashier">Cashier</option><option value="doctor">Doctor</option></select></div><div><label>PIN (4+ characters)</label><input id="n3" type="password" autocomplete="off"></div></div><button class="b" id="na" style="margin-top:12px">Add staff</button></div>';
+ $('#na').onclick=()=>{const n=$('#n1').value.trim(),p=$('#n3').value.trim();if(!n)return toast('Enter a name');if(p.length<4)return toast('PIN needs 4+ characters');
+  c.staff.push({id:'s'+uid(),name:n,role:$('#n2').value,pin:p});save();toast(n+' added');dStaff()};
+ document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{const x=c.staff.find(y=>y.id===b.dataset.rm);
+  if(x.role==='doctor'&&c.staff.filter(y=>y.role==='doctor').length<2)return toast('Keep at least one doctor');
+  modal('<h2>Remove '+esc(x.name)+'?</h2><p>They will no longer be able to log in.</p><div class="flex"><button class="b" id="y">Remove</button><button class="g" id="n">Keep</button></div>');
+  $('#n').onclick=close;$('#y').onclick=()=>{c.staff=c.staff.filter(y=>y.id!==x.id);save();close();dStaff()}});
+ document.querySelectorAll('[data-rp]').forEach(b=>b.onclick=()=>{const x=c.staff.find(y=>y.id===b.dataset.rp);
+  modal('<h2>Reset PIN for '+esc(x.name)+'</h2><label>New PIN (4+ characters)</label><input id="np" type="password" autocomplete="off"><div class="flex" style="margin-top:12px"><button class="b" id="y">Save PIN</button><button class="g" id="n">Cancel</button></div>');
+  $('#n').onclick=close;$('#y').onclick=()=>{const p=$('#np').value.trim();if(p.length<4)return toast('PIN needs 4+ characters');x.pin=p;save();close();toast('PIN updated')}});
+}
+const myTokens=()=>D.tokens.filter(t=>t.clinic===S.dcid);
+function walkIn(){
+ const c=cl(S.dcid),def=new Date().getHours()<15?'morning':'evening';
+ modal('<h2>Walk-in token · '+esc(c.name)+'</h2><div class="mut">For today, '+fmt(today())+'. Fee '+inr(c.fee)+' is collected by the cashier.</div>'+
+ '<div class="row"><div><label>Patient name</label><input id="wn" autocomplete="off"></div><div><label>Mobile number</label><input id="wp" inputmode="numeric" maxlength="10"></div></div>'+
+ '<div class="row"><div><label>Age</label><input id="wa" type="number" min="0" max="120"></div><div><label>Gender</label><select id="wg"><option>Female</option><option>Male</option><option>Other</option></select></div><div><label>Session</label><select id="ws"><option value="morning"'+(def==='morning'?' selected':'')+'>Morning</option><option value="evening"'+(def==='evening'?' selected':'')+'>Evening</option></select></div></div>'+
+ '<label>Reason for visit</label><textarea id="wr"></textarea><div class="flex" style="margin-top:14px"><button class="b" id="wy">Create token</button><button class="g" id="wc">Cancel</button></div>');
+ $('#wc').onclick=close;
+ $('#wy').onclick=()=>{const name=$('#wn').value.trim(),phone=$('#wp').value.trim(),age=$('#wa').value,sess=$('#ws').value;
+  if(!name)return toast('Enter patient name');if(!/^\d{10}$/.test(phone))return toast('Enter a valid 10-digit mobile number');if(!age)return toast('Enter age');
+  if(c.max-used(c.id,today(),sess)<=0)return toast('That session is full');
+  const no=D.tokens.filter(t=>t.clinic===c.id&&t.date===today()&&t.session===sess).length+1;
+  D.tokens.push({id:uid(),clinic:c.id,name,phone,age,gender:$('#wg').value,reason:$('#wr').value.trim(),date:today(),session:sess,fee:c.fee,no,method:'cash',pay:'pending',txn:'',status:'waiting',created:Date.now(),walkin:true,addedBy:me().name});
+  save();close();S.qdate=today();toast('Token #'+no+' created for '+name);dQueue()};
+}
+function receivePay(t,after){
+ modal('<h2>Receive payment at clinic</h2><div class="mut">#'+t.no+' · '+esc(t.name)+' · '+esc(t.phone)+'</div><div class="stat" style="margin:12px 0"><b>'+inr(t.fee)+'</b>Amount to collect</div>'+
+ '<label>Patient paid by</label><select id="pm1"><option value="cash">Cash</option><option value="upi">UPI (scanned at counter)</option><option value="card">Card (POS machine)</option></select>'+
+ '<label>Reference / receipt no. (optional)</label><input id="pr1" autocomplete="off">'+
+ '<div class="flex" style="margin-top:14px"><button class="b" id="py">Mark paid · '+inr(t.fee)+'</button><button class="g" id="pn">Cancel</button></div>');
+ $('#pn').onclick=close;
+ $('#py').onclick=()=>{t.pay='paid';t.method=$('#pm1').value;t.at='clinic';t.txn=$('#pr1').value.trim()||('RCPT'+uid());t.paidAt=Date.now();t.paidBy=me().name;save();close();toast('Marked paid');after()};
+}
+function markUnpaid(t,after){
+ modal('<h2>Mark as unpaid?</h2><p>Token #'+t.no+' · '+esc(t.name)+' · '+inr(t.fee)+'. Use this only to correct a mistake.</p><div class="flex"><button class="b" id="y">Mark unpaid</button><button class="g" id="n">Cancel</button></div>');
+ $('#n').onclick=close;
+ $('#y').onclick=()=>{t.pay='pending';t.method='cash';t.at='';t.txn='';delete t.paidAt;delete t.paidBy;save();close();toast('Marked unpaid');after()};
+}
+function dQueue(){
+ const list=myTokens().filter(t=>t.date===S.qdate).sort((a,b)=>a.session.localeCompare(b.session)*-1||a.no-b.no);
+ const c=s=>list.filter(t=>t.status===s).length;
+ $('#dv').innerHTML='<div class="card"><div class="flex"><h2 style="margin:0">Queue</h2><input type="date" id="qd" value="'+S.qdate+'" style="width:auto"><button class="b" id="wi" style="margin-left:auto">+ Walk-in token</button></div>'+
+ '<div class="flex" style="margin:12px 0"><div class="stat"><b>'+list.filter(t=>t.status!=='cancelled').length+'</b>Booked</div><div class="stat"><b>'+c('waiting')+'</b>Waiting</div><div class="stat"><b>'+c('done')+'</b>Seen</div><div class="stat"><b>'+inr(list.filter(t=>t.pay==='paid').reduce((a,t)=>a+t.fee,0))+'</b>Collected</div></div>'+
+ (list.length?'<table><tr><th>Token</th><th>Patient</th><th>Reason</th><th>Status</th><th>Payment</th><th></th></tr>'+list.map(t=>'<tr><td><b>#'+t.no+'</b><br><span class="mut">'+sessName[t.session]+'</span></td><td>'+esc(t.name)+'<br><span class="mut">'+esc(t.age)+' y · '+esc(t.gender)+' · '+esc(t.phone)+'</span></td><td>'+esc(t.reason||'—')+'</td><td>'+chipSt(t.status)+'</td><td>'+chipPay(t)+(t.pay!=='paid'&&t.status!=='cancelled'&&me().role==='doctor'?'<br><button class="g" data-cash="'+t.id+'">Received at clinic</button>':'')+'</td><td class="right">'+
+  (t.status==='waiting'||t.status==='inroom'?'<button class="b" data-see="'+t.id+'">'+(me().role==='doctor'?(t.status==='inroom'?'Resume':'Consult'):'Add treatment')+'</button> '+'<button class="g red" data-ns="'+t.id+'">No-show</button>':'')+'</td></tr>').join('')+'</table>':'<p class="mut">No tokens for this date.</p>')+
+ '</div>';
+ $('#qd').onchange=e=>{S.qdate=e.target.value||today();dQueue()};
+ $('#wi').onclick=()=>walkIn();
+ document.querySelectorAll('[data-cash]').forEach(b=>b.onclick=()=>receivePay(D.tokens.find(x=>x.id===b.dataset.cash),dQueue));
+ document.querySelectorAll('[data-ns]').forEach(b=>b.onclick=()=>{D.tokens.find(x=>x.id===b.dataset.ns).status='noshow';save();dQueue()});
+ document.querySelectorAll('[data-see]').forEach(b=>b.onclick=()=>consult(b.dataset.see));
+}
+function medRow(m){m=m||{};return '<div class="medw"><div class="medrow"><input class="mn" list="stockdl" placeholder="Medicine" autocomplete="off" value="'+esc(m.n)+'"><input class="md" placeholder="e.g. 1-0-1 after food" value="'+esc(m.d)+'"><input class="mdy" placeholder="Days" value="'+esc(m.days)+'"><input class="mq" type="number" min="0" placeholder="Qty" value="'+esc(m.qty||'')+'"></div><div class="hint"></div></div>'}
+const stockCls=i=>i.qty<=0?'out':i.qty<=i.low?'low':'';
+function consult(id){
+ const t=D.tokens.find(x=>x.id===id);t.status='inroom';save();
+ recordForm({clinic:t.clinic,phone:t.phone,name:t.name,age:t.age,gender:t.gender,reason:t.reason,tokenId:t.id,date:t.date},dQueue);
+}
+function recordForm(x,after){
+ const c=cl(x.clinic);
+ modal('<h2>'+(x.tokenId?'Treatment details':'Add treatment record')+' · '+esc(x.name)+'</h2><div class="mut">'+esc(x.age)+' y · '+esc(x.gender)+' · '+esc(x.phone)+(x.reason?' · Reason: '+esc(x.reason):'')+'</div>'+
+ '<details style="margin:10px 0"><summary><b>Previous history at this clinic ('+histOf(x.phone,x.clinic).length+')</b></summary>'+histHTML(x.phone,x.clinic)+'</details>'+
+ '<label>Vitals (BP, weight, temp, etc.)</label><input id="cvit"><label>Diagnosis</label><input id="cdx">'+
+ '<h3>Medicines</h3><datalist id="stockdl">'+c.stock.map(i=>'<option value="'+esc(i.name)+'"></option>').join('')+'</datalist>'+
+ '<input id="sq" placeholder="Search medicines in stock, then tap to add" autocomplete="off"><div class="chips" id="sc"></div>'+
+ '<div id="meds">'+medRow()+'</div><button class="g" id="am">+ Add medicine</button><div class="mut" style="margin-top:4px">Qty is the number of units to dispense. It is estimated from dose × days (e.g. 1-0-1 for 5 days = 10) and deducted from stock when you save.</div>'+
+ '<label>Treatment / procedures / tests advised</label><textarea id="ctr"></textarea><label>Advice</label><textarea id="cad"></textarea>'+
+ '<label>Follow-up date (optional)</label><input type="date" id="cfu">'+
+ '<div class="flex" style="margin-top:14px"><button class="b" id="cs">Save record</button><button class="g" id="cc">Close</button></div>');
+ const find=n=>c.stock.find(i=>i.name.toLowerCase()===String(n).trim().toLowerCase());
+ const hint=w=>{const n=w.querySelector('.mn').value.trim(),h=w.querySelector('.hint');
+  if(!n){h.textContent='';h.className='hint';return}
+  const it=find(n);if(!it){h.textContent='Not in stock list';h.className='hint';return}
+  const q=+w.querySelector('.mq').value||0;
+  h.textContent=(it.qty<=0?'Out of stock':q>it.qty?'Only '+it.qty+' '+it.unit+' in stock':it.qty+' '+it.unit+' in stock'+(it.qty<=it.low?' (low)':''));
+  h.className='hint '+(it.qty<=0||q>it.qty?'bad':it.qty<=it.low?'warnt':'okt')};
+ const drawChips=()=>{const q=$('#sq').value.toLowerCase();const l=c.stock.filter(i=>!q||i.name.toLowerCase().includes(q)).slice(0,16);
+  $('#sc').innerHTML=l.length?l.map(i=>'<button type="button" class="chipb '+stockCls(i)+'" data-sid="'+esc(i.id)+'">'+esc(i.name)+' · '+i.qty+'</button>').join(''):'<span class="mut">'+(c.stock.length?'No match in stock':'No stock list yet. A doctor can add medicines in the Stock tab.')+'</span>';
+  document.querySelectorAll('[data-sid]').forEach(b=>b.onclick=()=>{const it=c.stock.find(i=>i.id===b.dataset.sid);
+   let w=[...document.querySelectorAll('.medw')].find(r=>!r.querySelector('.mn').value.trim());
+   if(!w){$('#meds').insertAdjacentHTML('beforeend',medRow());w=$('#meds').lastElementChild}
+   w.querySelector('.mn').value=it.name;hint(w);w.querySelector('.md').focus()})};
+ $('#sq').oninput=drawChips;drawChips();
+ $('#meds').addEventListener('input',e=>{const w=e.target.closest('.medw');if(!w)return;
+  if(e.target.classList.contains('mq'))w.dataset.man='1';
+  if((e.target.classList.contains('md')||e.target.classList.contains('mdy'))&&!w.dataset.man){
+   const m=w.querySelector('.md').value.match(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/),d=+w.querySelector('.mdy').value;
+   if(m&&d>0)w.querySelector('.mq').value=Math.ceil((+m[1]+ +m[2]+ +m[3])*d)}
+  hint(w)});
+ $('#am').onclick=()=>$('#meds').insertAdjacentHTML('beforeend',medRow());
+ $('#cc').onclick=()=>{close();after()};
+ $('#cs').onclick=()=>{
+  const meds=[...document.querySelectorAll('.medw')].map(w=>({n:w.querySelector('.mn').value.trim(),d:w.querySelector('.md').value.trim(),days:w.querySelector('.mdy').value.trim(),qty:+w.querySelector('.mq').value||0})).filter(m=>m.n);
+  const dx=$('#cdx').value.trim(),tr=$('#ctr').value.trim();if(!dx&&!meds.length&&!tr)return toast('Add a diagnosis, medicine or treatment');
+  let short=0;meds.forEach(m=>{const it=find(m.n);if(it&&m.qty>0){if(m.qty>it.qty)short++;it.qty=Math.max(0,it.qty-m.qty)}});
+  D.records.push({id:uid(),clinic:x.clinic,tokenId:x.tokenId||null,phone:x.phone,name:x.name,date:x.date||today(),created:Date.now(),vitals:$('#cvit').value.trim(),diagnosis:dx,meds,treatment:tr,advice:$('#cad').value.trim(),follow:$('#cfu').value,by:me().name,role:me().role});
+  if(x.tokenId){const t=D.tokens.find(y=>y.id===x.tokenId);if(t)t.status='done'}
+  save();close();toast(short?'Saved. '+short+' medicine(s) exceeded stock, stock set to 0.':'Record saved');after();
+ };
+}
+S.sq='';
+function dStock(){
+ const c=cl(S.dcid),L=c.stock,full=me().role==='doctor',out=L.filter(i=>i.qty<=0).length,low=L.filter(i=>i.qty>0&&i.qty<=i.low).length,q=S.sq.toLowerCase();
+ const units=['tablets','capsules','bottles','strips','sachets','vials','tubes','units'];
+ const list=L.filter(i=>!q||i.name.toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
+ $('#dv').innerHTML='<div class="card"><div class="flex"><h2 style="margin:0">Medicine stock</h2>'+(L.length||!full?'':'<button class="g" id="ld" style="margin-left:auto">Load common medicines</button>')+'</div>'+
+ '<div class="flex" style="margin:12px 0"><div class="stat"><b>'+L.length+'</b>Medicines</div><div class="stat"><b>'+low+'</b>Low stock</div><div class="stat"><b>'+out+'</b>Out of stock</div></div>'+
+ '<input id="sq2" placeholder="Search stock" value="'+esc(S.sq)+'">'+
+ (list.length?'<table style="margin-top:10px"><tr><th>Medicine</th><th>In stock</th><th>Low alert at</th>'+(full?'<th></th>':'')+'</tr>'+list.map(i=>'<tr><td>'+esc(i.name)+'</td><td><b>'+i.qty+'</b> '+esc(i.unit)+' '+(i.qty<=0?'<span class="chip bad">Out</span>':i.qty<=i.low?'<span class="chip warn">Low</span>':'')+'</td><td>'+i.low+'</td>'+(full?'<td class="right"><button class="g" data-rs="'+esc(i.id)+'">Restock</button> <button class="g" data-ed="'+esc(i.id)+'">Edit</button> <button class="g red" data-dl="'+esc(i.id)+'">Remove</button></td>':'')+'</tr>').join('')+'</table>':'<p class="mut">No medicines yet.</p>')+'</div>'+
+ '<div class="card"><h2>Add medicine</h2>'+(full?'':'<p class="mut">You can add new medicines to the list. Restocking, editing and removing are done by a doctor.</p>')+'<div class="row"><div><label>Name with strength</label><input id="a1" placeholder="e.g. Losartan 50 mg" autocomplete="off"></div><div><label>Unit</label><select id="a2">'+units.map(u=>'<option>'+u+'</option>').join('')+'</select></div><div><label>Quantity in stock</label><input id="a3" type="number" min="0" value="0"></div><div><label>Low alert at</label><input id="a4" type="number" min="0" value="10"></div></div><button class="b" id="aa" style="margin-top:12px">Add to stock</button></div>';
+ $('#sq2').oninput=e=>{S.sq=e.target.value;const p=e.target.selectionStart;dStock();const n=$('#sq2');n.focus();n.setSelectionRange(p,p)};
+ const ld=$('#ld');if(ld)ld.onclick=()=>{STARTER.forEach(x=>{if(!L.some(i=>i.name.toLowerCase()===x[0].toLowerCase()))L.push(mkStock(...x))});save();dStock()};
+ $('#aa').onclick=()=>{const n=$('#a1').value.trim();if(!n)return toast('Enter medicine name');if(L.some(i=>i.name.toLowerCase()===n.toLowerCase()))return toast('Already in stock list. Use Restock.');
+  L.push(mkStock(n,$('#a2').value,Math.max(0,+$('#a3').value||0),Math.max(0,+$('#a4').value||0)));save();toast(n+' added');dStock()};
+ document.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{const i=L.find(x=>x.id===b.dataset.rs);
+  modal('<h2>Restock '+esc(i.name)+'</h2><div class="mut">Currently '+i.qty+' '+esc(i.unit)+'</div><label>Quantity received</label><input id="rq" type="number" min="1"><div class="flex" style="margin-top:12px"><button class="b" id="y">Add to stock</button><button class="g" id="n">Cancel</button></div>');
+  $('#n').onclick=close;$('#y').onclick=()=>{const q=+$('#rq').value;if(!(q>0))return toast('Enter a quantity');i.qty+=q;save();close();dStock()}});
+ document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{const i=L.find(x=>x.id===b.dataset.ed);
+  modal('<h2>Edit medicine</h2><label>Name</label><input id="e1" value="'+esc(i.name)+'"><div class="row"><div><label>Unit</label><input id="e2" value="'+esc(i.unit)+'"></div><div><label>Quantity in stock</label><input id="e3" type="number" min="0" value="'+i.qty+'"></div><div><label>Low alert at</label><input id="e4" type="number" min="0" value="'+i.low+'"></div></div><div class="flex" style="margin-top:12px"><button class="b" id="y">Save</button><button class="g" id="n">Cancel</button></div>');
+  $('#n').onclick=close;$('#y').onclick=()=>{const n=$('#e1').value.trim();if(!n)return toast('Enter a name');i.name=n;i.unit=$('#e2').value.trim()||'units';i.qty=Math.max(0,+$('#e3').value||0);i.low=Math.max(0,+$('#e4').value||0);save();close();dStock()}});
+ document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>{const i=L.find(x=>x.id===b.dataset.dl);
+  modal('<h2>Remove '+esc(i.name)+'?</h2><p>It will no longer appear in the prescribing list. Past records are not changed.</p><div class="flex"><button class="b" id="y">Remove</button><button class="g" id="n">Keep</button></div>');
+  $('#n').onclick=close;$('#y').onclick=()=>{c.stock=c.stock.filter(x=>x.id!==i.id);save();close();dStock()}});
+}
+function addRecordPick(after){
+ const l=patients();
+ if(!l.length)return toast('No patients yet. Create a token first.');
+ modal('<h2>Add treatment record</h2><label>Patient</label><select id="ap">'+l.map((p,i)=>'<option value="'+i+'">'+esc(p.name)+' · '+esc(p.phone)+'</option>').join('')+'</select><div class="flex" style="margin-top:14px"><button class="b" id="ay">Continue</button><button class="g" id="an">Cancel</button></div>');
+ $('#an').onclick=close;
+ $('#ay').onclick=()=>{const p=l[+$('#ap').value];close();recordForm({clinic:S.dcid,phone:p.phone,name:p.name,age:p.age,gender:p.gender,reason:'',tokenId:null,date:today()},after)};
+}
+function dHist(){
+ $('#dv').innerHTML='<div class="card"><div class="flex"><h2 style="margin:0">Token &amp; treatment history</h2><button class="b" id="ar" style="margin-left:auto">+ Add medicine / treatment</button></div><input id="hq" placeholder="Search patient, mobile, diagnosis or medicine" style="margin-top:10px"><div id="hl"></div></div>';
+ const draw=()=>{const q=$('#hq').value.toLowerCase();
+  const rs=D.records.filter(r=>r.clinic===S.dcid).filter(r=>!q||(r.name+' '+r.phone+' '+r.diagnosis+' '+(r.meds||[]).map(m=>m.n).join(' ')).toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
+  $('#hl').innerHTML=rs.length?rs.map(r=>{const t=r.tokenId&&D.tokens.find(y=>y.id===r.tokenId);return '<div style="margin-top:14px"><b>'+esc(r.name)+'</b> <span class="mut">'+esc(r.phone)+(t?' · Token #'+t.no+' ('+sessName[t.session]+')':' · No token')+'</span>'+histRec(r)+'</div>'}).join(''):'<p class="mut">No treatment records yet.</p>'};
+ $('#hq').oninput=draw;draw();
+ $('#ar').onclick=()=>addRecordPick(dHist);
+}
+function patients(){const m={};myTokens().slice().sort((a,b)=>a.created-b.created).forEach(t=>{m[t.phone]={phone:t.phone,name:t.name,age:t.age,gender:t.gender,visits:0}});
+ D.records.filter(r=>r.clinic===S.dcid).forEach(r=>{if(!m[r.phone])m[r.phone]={phone:r.phone,name:r.name,age:'',gender:'',visits:0};m[r.phone].visits++});return Object.values(m)}
+function dPts(){
+ $('#dv').innerHTML='<div class="card"><h2>Patients</h2><input id="ps" placeholder="Search by name or mobile"><div id="pl" style="margin-top:10px"></div></div>';
+ const draw=()=>{const q=$('#ps').value.toLowerCase();const l=patients().filter(p=>p.name.toLowerCase().includes(q)||p.phone.includes(q));
+  $('#pl').innerHTML=l.length?'<table><tr><th>Name</th><th>Mobile</th><th>Age/Sex</th><th>Visits</th><th></th></tr>'+l.map(p=>'<tr><td>'+esc(p.name)+'</td><td>'+esc(p.phone)+'</td><td>'+esc(p.age)+' '+esc(p.gender)+'</td><td>'+p.visits+'</td><td class="right">'+'<button class="g" data-h="'+esc(p.phone)+'">History</button>'+'</td></tr>').join('')+'</table>':'<p class="mut">No patients found.</p>';
+  document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{const p=b.dataset.h,x=patients().find(y=>y.phone===p);
+   modal('<h2>'+esc(x.name)+'</h2><div class="mut">'+esc(p)+' · '+esc(x.age)+' '+esc(x.gender)+'</div>'+histHTML(p,S.dcid)+'<div class="flex" style="margin-top:10px"><button class="b" id="hr">+ Add medicine / treatment</button><button class="g" id="hx">Close</button></div>');$('#hx').onclick=close;$('#hr').onclick=()=>{close();recordForm({clinic:S.dcid,phone:p,name:x.name,age:x.age,gender:x.gender,reason:'',tokenId:null,date:today()},dPts)}})};
+ $('#ps').oninput=draw;draw();
+}
+S.pf='unpaid';S.pq='';
+function dPay(){
+ const all=myTokens(),paidAll=all.filter(t=>t.pay==='paid'),sum=a=>a.reduce((x,t)=>x+t.fee,0);
+ const live=t=>t.status!=='cancelled'&&t.status!=='noshow';
+ const unpaidAll=all.filter(t=>t.pay!=='paid'&&live(t));
+ const q=S.pq.toLowerCase();
+ let list=(S.pf==='paid'?paidAll:S.pf==='unpaid'?unpaidAll:all.filter(t=>t.pay==='paid'||live(t)));
+ list=list.filter(t=>!q||t.name.toLowerCase().includes(q)||t.phone.includes(q)||String(t.no)===q).sort((a,b)=>b.date.localeCompare(a.date)||a.no-b.no);
+ $('#dv').innerHTML='<div class="card"><h2>Payments</h2><div class="flex"><div class="stat"><b>'+inr(sum(paidAll.filter(t=>t.date===today())))+'</b>Collected today</div><div class="stat"><b>'+inr(sum(paidAll))+'</b>All time</div><div class="stat"><b>'+unpaidAll.length+' · '+inr(sum(unpaidAll))+'</b>Unpaid</div><div class="stat"><b>'+all.filter(t=>t.refund).length+'</b>Refunds due</div></div>'+
+ '<div class="tabs" style="margin-top:14px">'+[['unpaid','Unpaid'],['paid','Paid'],['all','All']].map(x=>'<button data-pf="'+x[0]+'" class="'+(S.pf===x[0]?'on':'')+'">'+x[1]+'</button>').join('')+'</div>'+
+ '<input id="pq" placeholder="Search name, mobile or token no." value="'+esc(S.pq)+'">'+
+ (list.length?'<table style="margin-top:10px"><tr><th>Date</th><th>Token</th><th>Patient</th><th>Payment</th><th>Received by</th><th class="right">Amount</th><th></th></tr>'+list.map(t=>'<tr><td>'+fmt(t.date)+'<br><span class="mut">'+sessName[t.session]+'</span></td><td><b>#'+t.no+'</b></td><td>'+esc(t.name)+'<br><span class="mut">'+esc(t.phone)+'</span></td><td>'+(t.pay==='paid'?chipPay(t):'<span class="chip warn">Unpaid</span>')+(t.refund?' <span class="chip bad">refund due</span>':'')+(t.txn?'<br><span class="mut">'+esc(t.txn)+'</span>':'')+'</td><td>'+esc(t.pay==='paid'?(t.paidBy||(t.at==='clinic'?'—':'Online')):'')+'</td><td class="right">'+inr(t.fee)+'</td><td class="right">'+
+  (t.pay!=='paid'&&live(t)?'<button class="b" data-rc="'+t.id+'">Mark paid</button>':'')+(t.pay==='paid'&&t.at==='clinic'?'<button class="g red" data-up="'+t.id+'">Mark unpaid</button>':'')+'</td></tr>').join('')+'</table>':'<p class="mut">Nothing to show.</p>')+'</div>';
+ document.querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{S.pf=b.dataset.pf;dPay()});
+ $('#pq').oninput=e=>{S.pq=e.target.value;const p=e.target.selectionStart;dPay();const n=$('#pq');n.focus();n.setSelectionRange(p,p)};
+ document.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>receivePay(D.tokens.find(x=>x.id===b.dataset.rc),dPay));
+ document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>markUnpaid(D.tokens.find(x=>x.id===b.dataset.up),dPay));
+}
+function dSet(){
+ const s=cl(S.dcid),f=(id,l,v,t)=>'<div><label>'+l+'</label><input id="'+id+'" type="'+(t||'text')+'" value="'+esc(v)+'"></div>';
+ $('#dv').innerHTML='<div class="card"><h2>Clinic settings</h2><div class="row">'+f('s1','Clinic name',s.name)+f('s2','Doctor name',s.doctor)+f('s3','Speciality',s.spec)+f('s9','City',s.city)+f('s10','Address',s.address)+f('s11','Clinic phone',s.phone)+f('s4','Consultation fee (₹)',s.fee,'number')+f('s5','Tokens per session',s.max,'number')+f('s6','Morning timing',s.morning)+f('s7','Evening timing',s.evening)+'</div>'+
+ '<div class="flex" style="margin-top:14px"><button class="b" id="ss">Save settings</button><button class="g" id="sd">Load sample data</button></div></div>';
+ $('#ss').onclick=()=>{if(!$('#s1').value.trim())return toast('Clinic name is required');
+  Object.assign(s,{name:$('#s1').value.trim(),doctor:$('#s2').value.trim(),spec:$('#s3').value.trim(),city:$('#s9').value.trim(),address:$('#s10').value.trim(),phone:$('#s11').value.trim(),fee:Math.max(0,+$('#s4').value||0),max:Math.max(1,+$('#s5').value||1),morning:$('#s6').value.trim(),evening:$('#s7').value.trim()});save();head();toast('Saved');viewDoc()};
+ $('#sd').onclick=()=>{sample(S.dcid);toast('Sample patients added to this clinic');dSet()};
+}
+function sample(cid){
+ const c=cl(cid),t0=today(),d1=addDays(-14),d2=addDays(-3);
+ const mk=(date,sess,no,name,phone,age,g,reason,method,status)=>({id:uid(),clinic:cid,date,session:sess,no,name,phone,age,gender:g,reason,fee:c.fee,method,pay:method==='cash'?'pending':'paid',txn:method==='cash'?'':'TXN'+uid(),status,created:Date.now()-Math.random()*1e6});
+ const a=mk(d1,'morning',1,'Ravi Kumar','9876500001',42,'Male','Fever and cough','upi','done'),
+  b=mk(d2,'evening',1,'Ravi Kumar','9876500001',42,'Male','Follow-up, BP check','card','done');
+ D.tokens.push(a,b,mk(t0,'morning',1,'Anita Das','9876500002',29,'Female','Skin rash','upi','waiting'),mk(t0,'morning',2,'Ravi Kumar','9876500001',42,'Male','Cough not fully gone','cash','waiting'),mk(t0,'evening',1,'Meena Iyer','9876500003',61,'Female','Knee pain','upi','waiting'));
+ D.records.push({id:uid(),clinic:cid,tokenId:a.id,phone:a.phone,name:a.name,date:d1,created:1,vitals:'BP 138/88, Temp 101°F',diagnosis:'Viral fever with productive cough',meds:[{n:'Paracetamol 650 mg',d:'1-1-1 after food',days:'3'},{n:'Cetirizine 10 mg',d:'0-0-1',days:'5'},{n:'Ambroxol syrup',d:'10 ml twice daily',days:'5'}],treatment:'Steam inhalation, plenty of fluids',advice:'Rest. Return if fever lasts beyond 3 days.',follow:''},
+  {id:uid(),clinic:cid,tokenId:b.id,phone:b.phone,name:b.name,date:d2,created:2,vitals:'BP 142/90, Wt 78 kg',diagnosis:'Stage 1 hypertension (newly noted)',meds:[{n:'Amlodipine 5 mg',d:'1-0-0',days:'30'}],treatment:'Blood tests ordered: lipid profile, HbA1c',advice:'Cut salt, walk 30 min daily.',follow:addDays(27)});
+ save();
+}
+
+/* ---------- SHELL ---------- */
+function head(){const n=activeClinics().length;$('#hSub').textContent=n+' clinic'+(n===1?'':'s')+' · book a token, pay online, keep your treatment history'}
+function render(){
+ document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===S.tab));
+ snap();({clinics:viewClinics,book:viewBook,my:viewMy,doc:viewDoc})[S.tab]();
+}
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;close();render()});
+head();render();
+</script>
+</body>
+</html>

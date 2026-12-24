@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "studio.ai.dvg_doctors_appointment.twa",
+        "sha256_cert_fingerprints": ["8C:F5:10:3E:0D:7B:CC:E8:C2:FA:63:1D:7E:2D:BC:CF:81:BC:70:C4:2A:FB:FF:CA:59:2B:82:3E:42:C1:A2:BF"]
+      }
+    }]

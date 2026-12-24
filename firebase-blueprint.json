@@ -1,0 +1,424 @@
+{
+  "entities": {
+    "Clinic": {
+      "title": "Clinic",
+      "description": "Public clinic directory record with schedule, fee, subscription metadata, and bounded staff role map.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "doctor": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "spec": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 240 },
+        "phone": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{10})$" },
+        "fee": { "type": "number" },
+        "max": { "type": "number" },
+        "morning": { "type": "string", "maxLength": 60 },
+        "evening": { "type": "string", "maxLength": 60 },
+        "subPlan": { "type": "string", "maxLength": 60 },
+        "subExpires": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "subSuspended": { "type": "boolean" },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "staffRoles": { "type": "object", "description": "Bounded map of lowercase staff email to role (max 25 entries)." },
+        "upiId": { "type": "string", "maxLength": 100, "pattern": "^(|[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64})$", "description": "Optional per-clinic/doctor UPI ID for online patient token bookings." },
+        "lastRenewRef": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "doctor", "fee", "max", "morning", "evening", "subPlan", "subExpires", "subSuspended", "staffRoles", "createdAt", "updatedAt"]
+    },
+    "ClinicSlot": {
+      "title": "ClinicSlot",
+      "description": "Non-PII live queue counter for a specific clinic, date, and session.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "session": { "type": "string", "enum": ["morning", "evening"] },
+        "bookedCount": { "type": "number" },
+        "nextNo": { "type": "number" },
+        "cancelledNos": { "type": "array", "description": "Sorted list of raw non-emergency token numbers cancelled in this session so subsequent waiting tokens shift down automatically." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "date", "session", "bookedCount", "nextNo", "updatedAt"]
+    },
+    "StockItem": {
+      "title": "StockItem",
+      "description": "Medicine stock item inside a clinic.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "qty": { "type": "number" },
+        "low": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "unit", "qty", "low", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Clinic staff display record keyed to a mobile number login (mapped email) or email.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["doctor", "cashier", "rec1", "rec2", "rec3"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "TokenBooking": {
+      "title": "TokenBooking",
+      "description": "Patient queue token booking with payment and status tracking.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "pattern": "^[0-9]{10}$" },
+        "age": { "type": "number" },
+        "gender": { "type": "string", "enum": ["Female", "Male", "Other"] },
+        "reason": { "type": "string", "maxLength": 500 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "session": { "type": "string", "enum": ["morning", "evening"] },
+        "fee": { "type": "number" },
+        "no": { "type": "number" },
+        "method": { "type": "string", "enum": ["upi", "card", "cash"] },
+        "pay": { "type": "string", "enum": ["paid", "pending"] },
+        "at": { "type": "string", "enum": ["", "clinic", "online"] },
+        "txn": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["waiting", "inroom", "done", "cancelled", "noshow"] },
+        "walkin": { "type": "boolean" },
+        "addedBy": { "type": "string", "maxLength": 100 },
+        "paidBy": { "type": "string", "maxLength": 100 },
+        "refund": { "type": "boolean" },
+        "refundDone": { "type": "boolean" },
+        "refundUpiId": { "type": "string", "maxLength": 100, "pattern": "^(|[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64})$" },
+        "refundMethod": { "type": "string", "enum": ["", "upi", "cash"] },
+        "refundTxn": { "type": "string", "maxLength": 80 },
+        "refundBy": { "type": "string", "maxLength": 100 },
+        "refundVerified": { "type": "boolean" },
+        "emergency": { "type": "boolean" },
+        "emergencyLabel": { "type": "string", "maxLength": 16 },
+        "insertAfterNo": { "type": "number" },
+        "visitType": { "type": "string", "enum": ["new", "repeat"] },
+        "prevVisitDate": { "type": "string", "maxLength": 10 },
+        "repeatRefId": { "type": "string", "maxLength": 128 },
+        "repeatRefType": { "type": "string", "enum": ["", "record", "token"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "ownerUid", "name", "phone", "age", "gender", "reason", "date", "session", "fee", "no", "method", "pay", "at", "txn", "status", "walkin", "addedBy", "paidBy", "refund", "refundDone", "createdAt", "updatedAt"]
+    },
+    "ConsultationRecord": {
+      "title": "ConsultationRecord",
+      "description": "Medical consultation and prescription record.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tokenId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "pattern": "^[0-9]{10}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "vitals": { "type": "string", "maxLength": 240 },
+        "diagnosis": { "type": "string", "maxLength": 400 },
+        "meds": { "type": "array", "description": "Bounded list of prescribed medicines (max 30)." },
+        "treatment": { "type": "string", "maxLength": 1000 },
+        "advice": { "type": "string", "maxLength": 1000 },
+        "follow": { "type": "string", "maxLength": 20 },
+        "by": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["doctor", "cashier", "rec1", "rec2", "rec3"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "tokenId", "ownerUid", "phone", "name", "date", "vitals", "diagnosis", "meds", "treatment", "advice", "follow", "by", "role", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "App admin subscription payment ledger entry.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "plan": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "from": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "to": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "method": { "type": "string", "maxLength": 60 },
+        "ref": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "clinicName", "plan", "amount", "from", "to", "date", "method", "ref", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile storing optional verified phone preference.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{10})$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "phone", "createdAt", "updatedAt"]
+    },
+    "Lab": {
+      "title": "Lab",
+      "description": "Diagnostic lab directory record managed strictly by App Admin, with tied-up clinics and bounded staff role map.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 240 },
+        "phone": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{10})$" },
+        "timings": { "type": "string", "maxLength": 120 },
+        "services": { "type": "string", "maxLength": 400 },
+        "suspended": { "type": "boolean" },
+        "subPlan": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subExpires": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "staffRoles": { "type": "object", "description": "Bounded map of lowercase lab staff auth email to role (lab_manager or lab_tech, max 25 entries)." },
+        "tiedClinicIds": { "type": "array", "description": "Bounded list of clinic IDs tied up with this lab by App Admin (max 50)." },
+        "lastRenewRef": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "city", "address", "phone", "timings", "services", "suspended", "ownerEmail", "staffRoles", "tiedClinicIds", "createdAt", "updatedAt"]
+    },
+    "LabStaffMember": {
+      "title": "LabStaffMember",
+      "description": "Lab staff display record created and managed strictly by App Admin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["lab_manager", "lab_tech"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "LabReport": {
+      "title": "LabReport",
+      "description": "Patient lab test report (blood report, urine, thyroid, etc.) updated by lab staff and delivered live to the patient.",
+      "type": "object",
+      "properties": {
+        "labId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "labName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clinicId": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "patientPhone": { "type": "string", "pattern": "^[0-9]{10}$" },
+        "testType": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["pending", "ready"] },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "values": { "type": "array", "description": "Bounded list of test result rows (max 30)." },
+        "remarks": { "type": "string", "maxLength": 1000 },
+        "attachmentData": { "type": "string", "maxLength": 540000 },
+        "attachmentName": { "type": "string", "maxLength": 120 },
+        "reportDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "updatedBy": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["labId", "labName", "clinicId", "patientUid", "patientName", "patientPhone", "testType", "category", "status", "summary", "values", "remarks", "attachmentData", "attachmentName", "reportDate", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "LabReferralStat": {
+      "title": "LabReferralStat",
+      "description": "Non-PII referral counter tracking how many times a tied-up clinic doctor referred patients to a lab.",
+      "type": "object",
+      "properties": {
+        "labId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "count": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["labId", "clinicId", "count", "updatedAt"]
+    },
+    "ClinicLabTest": {
+      "title": "ClinicLabTest",
+      "description": "Pre-recorded lab test preset configured by a clinic for fast one-tap selection by the doctor (e.g., Sugar Test, WBC).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "notes", "createdAt", "updatedAt"]
+    },
+    "LabTestOrder": {
+      "title": "LabTestOrder",
+      "description": "Lab test request sent by a clinic doctor after consultation to a tied-up diagnostic lab with patient profile and selected tests.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "doctorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "labId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "labName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "patientPhone": { "type": "string", "pattern": "^[0-9]{10}$" },
+        "patientAge": { "type": "number" },
+        "patientGender": { "type": "string", "enum": ["", "Female", "Male", "Other"] },
+        "tests": { "type": "array", "description": "Bounded list of requested test names (1 to 30)." },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["ordered", "received", "completed"] },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "orderDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "clinicName", "doctorName", "labId", "labName", "patientUid", "patientName", "patientPhone", "patientAge", "patientGender", "tests", "notes", "status", "reportId", "orderDate", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Additional App Admin account linked to a 10-digit mobile number & password Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "mobile": { "type": "string", "pattern": "^[0-9]{10}$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mobile", "email", "name", "createdBy", "createdAt"]
+    },
+    "LabSubscriptionPayment": {
+      "title": "LabSubscriptionPayment",
+      "description": "App admin subscription payment ledger entry for diagnostic labs.",
+      "type": "object",
+      "properties": {
+        "labId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "labName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "plan": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "from": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "to": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "method": { "type": "string", "maxLength": 60 },
+        "ref": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["labId", "labName", "plan", "amount", "from", "to", "date", "method", "ref", "createdAt"]
+    },
+    "UpiGatewaySettings": {
+      "title": "UpiGatewaySettings",
+      "description": "App Admin configured UPI ID (VPA) and payee display name for subscription QR/deep-link payments.",
+      "type": "object",
+      "properties": {
+        "upiId": { "type": "string", "maxLength": 100, "pattern": "^(|[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64})$" },
+        "payeeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "notePrefix": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["upiId", "payeeName", "updatedAt"]
+    },
+    "UpiPaymentRequest": {
+      "title": "UpiPaymentRequest",
+      "description": "UPI UTR subscription renewal payment submission from a clinic doctor or lab manager (auto-approved on atomic UTR renewal or managed by Admin).",
+      "type": "object",
+      "properties": {
+        "targetType": { "type": "string", "enum": ["clinic", "lab"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "planKey": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "tenureValue": { "type": "number" },
+        "tenureUnit": { "type": "string", "enum": ["days", "months", "years"] },
+        "upiId": { "type": "string", "minLength": 5, "maxLength": 100, "pattern": "^[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64}$" },
+        "txnRef": { "type": "string", "minLength": 4, "maxLength": 45 },
+        "utr": { "type": "string", "minLength": 6, "maxLength": 45, "pattern": "^[a-zA-Z0-9\\-_]{6,45}$" },
+        "submittedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "submittedByName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetType", "targetId", "targetName", "planKey", "planName", "amount", "tenureValue", "tenureUnit", "upiId", "txnRef", "utr", "submittedByUid", "submittedByName", "status", "adminNote", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/clinics/{clinicId}": {
+      "schema": { "$ref": "#/entities/Clinic" },
+      "description": "Public clinic directory records with staffRoles map for zero-cost RBAC."
+    },
+    "/clinics/{clinicId}/slots/{slotId}": {
+      "schema": { "$ref": "#/entities/ClinicSlot" },
+      "description": "Non-PII session queue counts and next token numbers."
+    },
+    "/clinics/{clinicId}/stock/{stockId}": {
+      "schema": { "$ref": "#/entities/StockItem" },
+      "description": "Clinic medicine inventory items."
+    },
+    "/clinics/{clinicId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Clinic staff display entries."
+    },
+    "/clinics/{clinicId}/labTests/{testId}": {
+      "schema": { "$ref": "#/entities/ClinicLabTest" },
+      "description": "Clinic pre-recorded lab test presets for fast doctor selection."
+    },
+    "/tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/TokenBooking" },
+      "description": "Queue token bookings scoped by ownerUid and clinicId."
+    },
+    "/records/{recordId}": {
+      "schema": { "$ref": "#/entities/ConsultationRecord" },
+      "description": "Consultation and prescription records scoped by ownerUid and clinicId."
+    },
+    "/subs/{subId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPayment" },
+      "description": "Admin-only clinic subscription payment ledger."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile keyed by auth UID."
+    },
+    "/labs/{labId}": {
+      "schema": { "$ref": "#/entities/Lab" },
+      "description": "Public diagnostic lab directory records with admin-managed staffRoles and tiedClinicIds."
+    },
+    "/labs/{labId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/LabStaffMember" },
+      "description": "Lab staff display entries managed strictly by App Admin."
+    },
+    "/labReports/{reportId}": {
+      "schema": { "$ref": "#/entities/LabReport" },
+      "description": "Patient lab reports scoped by patientPhone, patientUid, labId, and optional tied clinicId."
+    },
+    "/labs/{labId}/referrals/{clinicId}": {
+      "schema": { "$ref": "#/entities/LabReferralStat" },
+      "description": "Non-PII referral counter visible to both the tied-up doctor and the lab staff."
+    },
+    "/labOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/LabTestOrder" },
+      "description": "Lab test orders sent by tied-up clinic doctors to diagnostic labs with patient profile and requested tests."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin-provisioned mobile+password App Admin allowlist keyed by Firebase Auth UID."
+    },
+    "/labSubs/{subId}": {
+      "schema": { "$ref": "#/entities/LabSubscriptionPayment" },
+      "description": "Admin-only diagnostic lab subscription payment ledger."
+    },
+    "/settings/upiGateway": {
+      "schema": { "$ref": "#/entities/UpiGatewaySettings" },
+      "description": "App Admin configured UPI ID and payee details for subscription renewals."
+    },
+    "/upiRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/UpiPaymentRequest" },
+      "description": "Partner UPI UTR payment requests submitted by clinic doctors or lab managers for App Admin verification."
+    }
+  }
+}
