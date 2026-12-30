@@ -3,6 +3,7 @@ import {
   ClinicDatabase,
   ClinicHoliday,
   ConsultationRecord,
+  DEFAULT_WORKING_DAYS,
   Lab,
   PatientSummary,
   PLANS,
@@ -11,6 +12,7 @@ import {
   STARTER_STOCK,
   StockItem,
   TokenBooking,
+  WEEKDAY_LABELS,
 } from '../types';
 
 export const STORAGE_KEY = 'clinic_v1';
@@ -66,8 +68,10 @@ export const mkClinic = (overrides: Partial<Clinic>): Clinic => ({
   phone: '',
   fee: 300,
   max: 20,
-  morning: '09:00 – 13:00',
-  evening: '17:00 – 20:00',
+  morning: '9:00 AM – 1:00 PM',
+  afternoon: '',
+  evening: '5:00 PM – 8:00 PM',
+  workingDays: [...DEFAULT_WORKING_DAYS],
   pin: '1234',
   staff: [],
   stock: [],
@@ -405,5 +409,70 @@ export function getUpcomingHolidays(clinic: Clinic | null | undefined): ClinicHo
 export function formatHolidayRange(h: ClinicHoliday): string {
   if (!h.to || h.from === h.to) return fmtDate(h.from);
   return `${fmtDate(h.from)} – ${fmtDate(h.to)}`;
+}
+
+export function normalizeWorkingDays(days?: number[] | null): number[] {
+  if (!Array.isArray(days)) return [];
+  const unique = new Set<number>();
+  days.forEach((d) => {
+    const n = Math.round(Number(d));
+    if (Number.isFinite(n) && n >= 0 && n <= 6) unique.add(n);
+  });
+  return Array.from(unique).sort((a, b) => a - b);
+}
+
+export function isDateOnWorkingDay(
+  dateStr: string,
+  workingDays?: number[] | null
+): boolean {
+  if (!dateStr) return true;
+  const normalized = normalizeWorkingDays(workingDays);
+  if (normalized.length === 0 || normalized.length === 7) return true;
+  const parsed = new Date(dateStr + 'T00:00');
+  if (Number.isNaN(parsed.getTime())) return true;
+  return normalized.includes(parsed.getDay());
+}
+
+export function isClinicWorkingDay(
+  clinic: Clinic | null | undefined,
+  dateStr: string
+): boolean {
+  if (!clinic) return true;
+  return isDateOnWorkingDay(dateStr, clinic.workingDays);
+}
+
+export function formatWorkingDays(days?: number[] | null): string {
+  const normalized = normalizeWorkingDays(days);
+  if (normalized.length === 0 || normalized.length === 7) return 'All days (Sun–Sat)';
+  const labelMap = new Map(WEEKDAY_LABELS.map((w) => [w.day, w.short]));
+  const monToSunOrder = [1, 2, 3, 4, 5, 6, 0].filter((d) => normalized.includes(d));
+  const isMonToSat =
+    monToSunOrder.length === 6 &&
+    monToSunOrder.every((d, i) => d === [1, 2, 3, 4, 5, 6][i]);
+  if (isMonToSat) return 'Mon – Sat';
+  const isMonToFri =
+    monToSunOrder.length === 5 &&
+    monToSunOrder.every((d, i) => d === [1, 2, 3, 4, 5][i]);
+  if (isMonToFri) return 'Mon – Fri';
+  return monToSunOrder.map((d) => labelMap.get(d) || '').filter(Boolean).join(', ');
+}
+
+/**
+ * Converts 24-hour time tokens (e.g. "09:00 – 13:00", "17:00 – 20:00")
+ * into 12-hour AM/PM format (e.g. "9:00 AM – 1:00 PM", "5:00 PM – 8:00 PM").
+ * Leaves strings that already specify AM/PM intact.
+ */
+export function formatTime12Hour(raw?: string | null): string {
+  const input = String(raw || '').trim();
+  if (!input) return '';
+  return input.replace(
+    /\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*[AaPp][Mm]\b)/g,
+    (_match, hStr: string, mStr: string) => {
+      const hour24 = Number(hStr);
+      const period = hour24 >= 12 ? 'PM' : 'AM';
+      const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+      return `${hour12}:${mStr} ${period}`;
+    }
+  );
 }
 

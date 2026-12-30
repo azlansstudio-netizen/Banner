@@ -4,6 +4,7 @@ import {
   Clinic,
   ClinicDatabase,
   SESS_NAME,
+  SESSION_ORDER,
   SessionKey,
   StaffMember,
   TokenBooking,
@@ -62,7 +63,14 @@ export const QueueTab: React.FC<QueueTabProps> = ({
   const [wPhone, setWPhone] = useState('');
   const [wAge, setWAge] = useState('');
   const [wGender, setWGender] = useState('Female');
-  const [wSess, setWSess] = useState<SessionKey>(new Date().getHours() < 15 ? 'morning' : 'evening');
+  const hasAfternoon = Boolean(clinic.afternoon?.trim());
+  const defaultSess: SessionKey = (() => {
+    const h = new Date().getHours();
+    if (h < 12) return 'morning';
+    if (hasAfternoon && h < 16) return 'afternoon';
+    return h < 15 ? 'morning' : 'evening';
+  })();
+  const [wSess, setWSess] = useState<SessionKey>(defaultSess);
   const [wReason, setWReason] = useState('');
   const [wInsertAfter, setWInsertAfter] = useState<string>('next');
 
@@ -76,13 +84,14 @@ export const QueueTab: React.FC<QueueTabProps> = ({
       repeatDays,
       bookingDate: today(),
       holidays: clinic.holidays,
+      workingDays: clinic.workingDays,
       formPhone: wPhone.trim(),
       userUid: '',
       requireRegisteredMobile: false,
       records: db.records,
       tokens: db.tokens,
     });
-  }, [isEmergencyMode, repeatDays, clinic.id, clinic.holidays, wPhone, db.records, db.tokens]);
+  }, [isEmergencyMode, repeatDays, clinic.id, clinic.holidays, clinic.workingDays, wPhone, db.records, db.tokens]);
 
   const walkinIsRepeat =
     !isEmergencyMode && repeatDays > 0 && Boolean(walkinEligibleRepeat);
@@ -90,7 +99,7 @@ export const QueueTab: React.FC<QueueTabProps> = ({
 
   const sortTokensWithEmergency = (tokens: TokenBooking[]) => {
     return [...tokens].sort((a, b) => {
-      const sessCmp = b.session.localeCompare(a.session);
+      const sessCmp = SESSION_ORDER[a.session] - SESSION_ORDER[b.session];
       if (sessCmp !== 0) return sessCmp;
       const aAnchor = a.emergency ? (a.insertAfterNo ?? 0) : a.no;
       const bAnchor = b.emergency ? (b.insertAfterNo ?? 0) : b.no;
@@ -542,6 +551,7 @@ export const QueueTab: React.FC<QueueTabProps> = ({
                 className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
               >
                 <option value="morning">Morning</option>
+                {hasAfternoon && <option value="afternoon">Afternoon</option>}
                 <option value="evening">Evening</option>
               </select>
             </div>

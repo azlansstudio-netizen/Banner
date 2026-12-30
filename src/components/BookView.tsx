@@ -32,11 +32,14 @@ import {
 import {
   fmtDate,
   formatHolidayRange,
+  formatTime12Hour,
+  formatWorkingDays,
   getActiveClinics,
   getClinic,
   getHolidayForDate,
   getUpcomingHolidays,
   inr,
+  isClinicWorkingDay,
   today,
 } from '../lib/storage';
 import {
@@ -260,6 +263,7 @@ export const BookView: React.FC<BookViewProps> = ({
       repeatDays,
       bookingDate: date,
       holidays: clinic.holidays,
+      workingDays: clinic.workingDays,
       formPhone: phone,
       userUid: user.uid,
       authEmail: user.email,
@@ -267,7 +271,13 @@ export const BookView: React.FC<BookViewProps> = ({
       records: pastRecords,
       tokens: pastTokens,
     });
-  }, [user?.uid, user?.email, registeredMobile, clinic?.id, clinic?.holidays, repeatDays, date, phone, pastRecords, pastTokens]);
+  }, [user?.uid, user?.email, registeredMobile, clinic?.id, clinic?.holidays, clinic?.workingDays, repeatDays, date, phone, pastRecords, pastTokens]);
+
+  useEffect(() => {
+    if (session === 'afternoon' && !clinic?.afternoon?.trim()) {
+      setSession('morning');
+    }
+  }, [clinic?.id, clinic?.afternoon, session]);
 
   if (loadingClinics) {
     return (
@@ -314,13 +324,50 @@ export const BookView: React.FC<BookViewProps> = ({
     );
   }
 
+  const hasAfternoonSession = Boolean(clinic?.afternoon?.trim());
   const morningBooked = clinic ? slotCounts[slotDocId(date, 'morning')]?.bookedCount || 0 : 0;
+  const afternoonBooked = clinic ? slotCounts[slotDocId(date, 'afternoon')]?.bookedCount || 0 : 0;
   const eveningBooked = clinic ? slotCounts[slotDocId(date, 'evening')]?.bookedCount || 0 : 0;
   const morningLeft = clinic ? Math.max(0, clinic.max - morningBooked) : 0;
+  const afternoonLeft = clinic ? Math.max(0, clinic.max - afternoonBooked) : 0;
   const eveningLeft = clinic ? Math.max(0, clinic.max - eveningBooked) : 0;
-  const selectedLeft = session === 'morning' ? morningLeft : eveningLeft;
+  const selectedSession: SessionKey =
+    session === 'afternoon' && !hasAfternoonSession ? 'morning' : session;
+  const selectedLeft =
+    selectedSession === 'morning'
+      ? morningLeft
+      : selectedSession === 'afternoon'
+        ? afternoonLeft
+        : eveningLeft;
   const upcomingHolidays = clinic ? getUpcomingHolidays(clinic) : [];
   const selectedDateHoliday = clinic ? getHolidayForDate(clinic, date) : null;
+  const selectedDateWorkingDay = clinic ? isClinicWorkingDay(clinic, date) : true;
+  const selectedDateClosed = Boolean(selectedDateHoliday) || !selectedDateWorkingDay;
+  const selectedWeekdayLabel = new Date(date + 'T00:00').toLocaleDateString('en-IN', {
+    weekday: 'long',
+  });
+
+  const isAgeValid = age.trim() !== '' && Number(age) >= 0 && Number(age) <= 120;
+  const activeGuideStep:
+    | 'clinic'
+    | 'name'
+    | 'phone'
+    | 'age'
+    | 'date'
+    | 'session'
+    | 'submit' = !clinic
+    ? 'clinic'
+    : !name.trim()
+      ? 'name'
+      : !/^\d{10}$/.test(phone.trim())
+        ? 'phone'
+        : !isAgeValid
+          ? 'age'
+          : selectedDateClosed
+            ? 'date'
+            : selectedLeft <= 0
+              ? 'session'
+              : 'submit';
 
   const effectiveVisitType: 'new' | 'repeat' =
     clinic && repeatDays > 0 && Boolean(eligibleRepeat) ? 'repeat' : 'new';
@@ -356,7 +403,7 @@ export const BookView: React.FC<BookViewProps> = ({
         gender,
         reason: reason.trim(),
         date,
-        session,
+        session: selectedSession,
         fee: chosenFee,
         method: isOnlineUpiPaid ? 'upi' : 'cash',
         pay: isFree ? 'paid' : isOnlineUpiPaid ? 'paid' : 'pending',
@@ -410,6 +457,11 @@ export const BookView: React.FC<BookViewProps> = ({
     if (selectedDateHoliday) {
       return onToast(
         `Clinic closed on ${formatHolidayRange(selectedDateHoliday)}. Please choose another date.`
+      );
+    }
+    if (!selectedDateWorkingDay) {
+      return onToast(
+        `Clinic is closed on ${selectedWeekdayLabel}s. Please pick a working day.`
       );
     }
     if (!name.trim()) return onToast('Please enter patient name');
@@ -525,7 +577,11 @@ export const BookView: React.FC<BookViewProps> = ({
                 </span>
               </label>
 
-              <div className="input-3d relative flex items-center overflow-hidden rounded-full">
+              <div
+                className={`input-3d relative flex items-center overflow-hidden rounded-full ${
+                  activeGuideStep === 'clinic' ? 'guide-glow-yellow' : ''
+                }`}
+              >
                 <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
                   <Search className="h-4.5 w-4.5" />
                 </span>
@@ -582,7 +638,7 @@ export const BookView: React.FC<BookViewProps> = ({
 
               {/* Selected clinic highlight pill when chosen and dropdown closed */}
               {clinic && !clinicDropdownOpen && (
-                <div className="tile-3d-active mt-2.5 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5">
+                <div className="tile-3d-active mt-2.5 flex items-center justify-between gap-3 rounded-2xl border-2 border-[#0b8a91] bg-gradient-to-r from-[#dff8f6] via-[#e8fbfb] to-[#eaf6fd] px-3.5 py-2.5 shadow-[0_8px_20px_-8px_rgba(8,128,136,0.45)] dark:border-[#35c8c0] dark:from-[#123338] dark:via-[#112c32] dark:to-[#132934]">
                   <div className="flex min-w-0 items-center gap-3">
                     <DoctorAvatar
                       name={clinic.doctor}
@@ -591,7 +647,7 @@ export const BookView: React.FC<BookViewProps> = ({
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-bold text-[#0b334f] dark:text-[#e6f3f6]">
+                        <span className="truncate text-sm font-extrabold text-[#0b334f] dark:text-[#e6f3f6]">
                           {clinic.name}
                         </span>
                         {clinic.city && (
@@ -601,15 +657,16 @@ export const BookView: React.FC<BookViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="truncate text-xs text-[#3b6076] dark:text-[#9ec0cf]">
+                      <div className="truncate text-xs font-medium text-[#2b546c] dark:text-[#9ec0cf]">
                         {clinic.doctor}
                         {clinic.spec ? ` · ${clinic.spec}` : ''}
                       </div>
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-0.5">
-                    <span className="rounded-lg bg-[#e3f6eb] px-2 py-0.5 font-mono text-xs font-extrabold text-[#067a64] tabular-nums dark:bg-[#163526] dark:text-[#52e0c8]">
-                      {clinic.fee === 0 ? t('freeLabel') : inr(clinic.fee)}
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#087a82] dark:text-[#5ccbc6]">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Selected
                     </span>
                     <button
                       type="button"
@@ -618,7 +675,7 @@ export const BookView: React.FC<BookViewProps> = ({
                         setClinicSearch('');
                         clinicInputRef.current?.focus();
                       }}
-                      className="text-[11px] font-bold text-[#0a8d96] hover:underline dark:text-[#5ccbc6]"
+                      className="text-[11px] font-bold text-[#0a6d85] hover:underline dark:text-[#86e4de]"
                     >
                       Change
                     </button>
@@ -638,6 +695,8 @@ export const BookView: React.FC<BookViewProps> = ({
                       {filteredClinics.map((c) => {
                         const isSelected = c.id === effectiveClinicId;
                         const cHoliday = getHolidayForDate(c, date);
+                        const cWorking = isClinicWorkingDay(c, date);
+                        const cClosed = Boolean(cHoliday) || !cWorking;
                         const cRepeatDays = typeof c.repeatDays === 'number' ? c.repeatDays : 7;
                         return (
                           <button
@@ -650,8 +709,8 @@ export const BookView: React.FC<BookViewProps> = ({
                             }}
                             className={`flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-all ${
                               isSelected
-                                ? 'tile-3d-active'
-                                : 'tile-3d hover:-translate-y-0.5 hover:border-[#20b5b5]/60'
+                                ? 'tile-3d-active border-2 border-[#0b8a91] bg-gradient-to-r from-[#d8f7f3] via-[#e4faf9] to-[#e6f4fd] ring-2 ring-[#0b8a91]/30 shadow-[0_8px_20px_-8px_rgba(8,128,136,0.45)] dark:border-[#35c8c0] dark:from-[#143a3f] dark:via-[#123238] dark:to-[#132c36] dark:ring-[#35c8c0]/30'
+                                : 'tile-3d hover:-translate-y-0.5 hover:border-[#12b5af] hover:bg-[#edf9fa] dark:hover:border-[#35c8c0]/70 dark:hover:bg-[#173038]'
                             }`}
                           >
                             <div className="flex min-w-0 items-center gap-3">
@@ -671,7 +730,7 @@ export const BookView: React.FC<BookViewProps> = ({
                                       {c.city}
                                     </span>
                                   )}
-                                  {cHoliday && (
+                                  {cClosed && (
                                     <span className="rounded bg-[#fdecea] px-1.5 py-0.5 text-[10px] font-bold text-[#b02a1d] dark:bg-[#3a1f1d] dark:text-[#f59a91]">
                                       Closed
                                     </span>
@@ -684,7 +743,8 @@ export const BookView: React.FC<BookViewProps> = ({
                                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#55778c] tabular-nums dark:text-[#8eb1c0]">
                                   <span className="inline-flex items-center gap-1">
                                     <Clock className="h-3 w-3 text-[#0a8d96] dark:text-[#5ccbc6]" />
-                                    {c.morning}
+                                    {formatTime12Hour(c.morning)}
+                                    {c.afternoon ? ` · ${formatTime12Hour(c.afternoon)}` : ''}
                                   </span>
                                   {cRepeatDays > 0 && (
                                     <span className="text-[#087a83] dark:text-[#5ccbc6]">
@@ -695,17 +755,14 @@ export const BookView: React.FC<BookViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="flex shrink-0 flex-col items-end gap-1">
-                              <span className="rounded-xl bg-gradient-to-br from-[#dff7f0] to-[#c7efe4] px-2.5 py-1 font-mono text-xs font-extrabold text-[#066d58] shadow-xs tabular-nums dark:from-[#163832] dark:to-[#122d28] dark:text-[#52e0c8]">
-                                {c.fee === 0 ? t('freeLabel') : inr(c.fee)}
+                            {isSelected ? (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#0b8a91] px-2.5 py-1 text-[11px] font-bold text-white shadow-xs dark:bg-[#35c8c0] dark:text-[#08191b]">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Selected
                               </span>
-                              {isSelected && (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#088088] dark:text-[#5ccbc6]">
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Selected
-                                </span>
-                              )}
-                            </div>
+                            ) : (
+                              <ChevronRight className="h-4 w-4 shrink-0 text-[#7ea1b6] dark:text-[#62899a]" />
+                            )}
                           </button>
                         );
                       })}
@@ -833,7 +890,11 @@ export const BookView: React.FC<BookViewProps> = ({
                   <UserIcon className="h-4 w-4 text-[#0b5678] dark:text-[#5ccbc6]" />
                   <span>{t('patientName')}</span>
                 </label>
-                <div className="input-3d flex items-center overflow-hidden rounded-full">
+                <div
+                  className={`input-3d flex items-center overflow-hidden rounded-full ${
+                    activeGuideStep === 'name' ? 'guide-glow-yellow' : ''
+                  }`}
+                >
                   <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
                     <UserIcon className="h-4.5 w-4.5" />
                   </span>
@@ -863,7 +924,11 @@ export const BookView: React.FC<BookViewProps> = ({
                     </span>
                   )}
                 </label>
-                <div className="input-3d flex items-center overflow-hidden rounded-full">
+                <div
+                  className={`input-3d flex items-center overflow-hidden rounded-full ${
+                    activeGuideStep === 'phone' ? 'guide-glow-yellow' : ''
+                  }`}
+                >
                   <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
                     <Phone className="h-4.5 w-4.5" />
                   </span>
@@ -891,7 +956,11 @@ export const BookView: React.FC<BookViewProps> = ({
                   <CalendarDays className="h-4 w-4 text-[#0b5678] dark:text-[#5ccbc6]" />
                   <span>{t('ageLabel')}</span>
                 </label>
-                <div className="input-3d flex items-center overflow-hidden rounded-full">
+                <div
+                  className={`input-3d flex items-center overflow-hidden rounded-full ${
+                    activeGuideStep === 'age' ? 'guide-glow-yellow' : ''
+                  }`}
+                >
                   <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
                     <CalendarDays className="h-4 w-4" />
                   </span>
@@ -1017,7 +1086,11 @@ export const BookView: React.FC<BookViewProps> = ({
                     if (e.key === 'Escape') setDateDropdownOpen(false);
                   }}
                   className={`flex w-full items-center overflow-hidden rounded-full pr-3 text-left ${
-                    dateDropdownOpen ? 'tile-3d-active' : 'tile-3d'
+                    activeGuideStep === 'date'
+                      ? 'tile-3d guide-glow-yellow'
+                      : dateDropdownOpen
+                        ? 'tile-3d-active'
+                        : 'tile-3d'
                   }`}
                 >
                   <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
@@ -1026,7 +1099,7 @@ export const BookView: React.FC<BookViewProps> = ({
                   <span className="flex-1 truncate px-3 text-sm font-bold tabular-nums text-[#0b334f] dark:text-[#e6f3f6]">
                     {date === today() ? 'Today – ' : ''}
                     {fmtDate(date)}
-                    {selectedDateHoliday ? ' (Closed)' : ''}
+                    {selectedDateClosed ? ' (Closed)' : ''}
                   </span>
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#e4f3f9] text-[#087886] shadow-xs dark:bg-[#193842] dark:text-[#5ccbc6]">
                     <ChevronDown
@@ -1046,6 +1119,8 @@ export const BookView: React.FC<BookViewProps> = ({
                     {days.map((d) => {
                       const isSelected = date === d;
                       const hol = clinic ? getHolidayForDate(clinic, d) : null;
+                      const isWorking = clinic ? isClinicWorkingDay(clinic, d) : true;
+                      const isClosed = Boolean(hol) || !isWorking;
                       const isToday = d === today();
                       const dayLabel = new Date(d + 'T00:00').toLocaleDateString('en-IN', {
                         weekday: 'short',
@@ -1085,9 +1160,9 @@ export const BookView: React.FC<BookViewProps> = ({
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
-                            {hol ? (
+                            {isClosed ? (
                               <span className="rounded-md bg-[#fdecea] px-2 py-0.5 text-[10px] font-bold text-[#b02a1d] dark:bg-[#3a1f1d] dark:text-[#f59a91]">
-                                Closed
+                                {hol ? 'Closed' : 'Off'}
                               </span>
                             ) : isSelected ? (
                               <CheckCircle2 className="h-4 w-4 text-[#088088] dark:text-[#5ccbc6]" />
@@ -1105,7 +1180,7 @@ export const BookView: React.FC<BookViewProps> = ({
               </div>
             </div>
 
-            {selectedDateHoliday && (
+            {selectedDateHoliday ? (
               <div className="flex items-start gap-2.5 rounded-2xl border border-[#c0392b]/40 bg-[#fdecea] px-3.5 py-2.5 text-xs text-[#9b2c20] dark:border-[#ef7a6f]/40 dark:bg-[#2c1918] dark:text-[#f5a9a2]">
                 <CalendarOff className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
@@ -1113,6 +1188,16 @@ export const BookView: React.FC<BookViewProps> = ({
                   {selectedDateHoliday.note ? ` (${selectedDateHoliday.note})` : ''}. Please pick another available date to book.
                 </span>
               </div>
+            ) : (
+              !selectedDateWorkingDay && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-[#c0392b]/40 bg-[#fdecea] px-3.5 py-2.5 text-xs text-[#9b2c20] dark:border-[#ef7a6f]/40 dark:bg-[#2c1918] dark:text-[#f5a9a2]">
+                  <CalendarOff className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    <strong>Clinic closed on {selectedWeekdayLabel}s.</strong> Working days:{' '}
+                    {formatWorkingDays(clinic?.workingDays)}. Please pick a working day to book.
+                  </span>
+                </div>
+              )
             )}
 
             {/* Session cards matching Visit Type 3D radio tiles */}
@@ -1121,15 +1206,25 @@ export const BookView: React.FC<BookViewProps> = ({
                 <Clock className="h-4 w-4 text-[#0b5678] dark:text-[#5ccbc6]" />
                 <span>{t('sessionLabel')}</span>
               </span>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div
+                className={`grid grid-cols-1 gap-3 rounded-2xl transition-all ${
+                  hasAfternoonSession ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                } ${activeGuideStep === 'session' ? 'guide-glow-yellow p-1.5' : ''}`}
+              >
                 {(
-                  [
-                    ['morning', morningLeft],
-                    ['evening', eveningLeft],
-                  ] as Array<[SessionKey, number]>
+                  (hasAfternoonSession
+                    ? [
+                        ['morning', morningLeft],
+                        ['afternoon', afternoonLeft],
+                        ['evening', eveningLeft],
+                      ]
+                    : [
+                        ['morning', morningLeft],
+                        ['evening', eveningLeft],
+                      ]) as Array<[SessionKey, number]>
                 ).map(([k, left]) => {
-                  const full = !clinic || left <= 0 || Boolean(selectedDateHoliday);
-                  const active = Boolean(clinic) && session === k && !selectedDateHoliday;
+                  const full = !clinic || left <= 0 || selectedDateClosed;
+                  const active = Boolean(clinic) && selectedSession === k && !selectedDateClosed;
                   return (
                     <button
                       key={k}
@@ -1160,7 +1255,7 @@ export const BookView: React.FC<BookViewProps> = ({
                               className={`text-xs font-bold tabular-nums ${
                                 !clinic
                                   ? 'text-[#5b7f95] dark:text-[#8eb1c0]'
-                                  : selectedDateHoliday || left <= 0
+                                  : selectedDateClosed || left <= 0
                                     ? 'text-[#c0392b] dark:text-[#ef7a6f]'
                                     : left <= 5
                                       ? 'text-[#b7791f] dark:text-[#e6b355]'
@@ -1169,7 +1264,7 @@ export const BookView: React.FC<BookViewProps> = ({
                             >
                               {!clinic
                                 ? 'Select clinic'
-                                : selectedDateHoliday
+                                : selectedDateClosed
                                   ? 'Closed'
                                   : left <= 0
                                     ? 'Full'
@@ -1177,7 +1272,7 @@ export const BookView: React.FC<BookViewProps> = ({
                             </span>
                           </div>
                           <div className="mt-0.5 text-xs text-[#456a80] tabular-nums dark:text-[#8eb1c0]">
-                            {clinic ? clinic[k] : '—'}
+                            {clinic ? formatTime12Hour(clinic[k]) || '—' : '—'}
                           </div>
                         </div>
                       </div>
@@ -1285,8 +1380,10 @@ export const BookView: React.FC<BookViewProps> = ({
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={bookingBusy || Boolean(selectedDateHoliday)}
-                className="btn-3d-teal flex w-full items-center justify-between gap-3 rounded-full px-5 py-3 text-base font-bold disabled:cursor-not-allowed disabled:opacity-60 tabular-nums"
+                disabled={bookingBusy || selectedDateClosed}
+                className={`btn-3d-teal flex w-full items-center justify-between gap-3 rounded-full px-5 py-3 text-base font-bold disabled:cursor-not-allowed disabled:opacity-60 tabular-nums ${
+                  activeGuideStep === 'submit' && !bookingBusy ? 'guide-glow-btn' : ''
+                }`}
               >
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15">
                   <Ticket className="h-4.5 w-4.5 text-white" />
@@ -1296,7 +1393,7 @@ export const BookView: React.FC<BookViewProps> = ({
                     ? 'Booking…'
                     : !clinic
                       ? 'Select a Clinic to Book'
-                      : selectedDateHoliday
+                      : selectedDateClosed
                         ? 'Clinic closed on selected date'
                         : effectiveFee === 0
                           ? user
@@ -1385,13 +1482,17 @@ export const BookView: React.FC<BookViewProps> = ({
             <div className="flex items-start gap-2.5">
               <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
               <div className="space-y-0.5 text-xs tabular-nums">
-                <div>Morning: {clinic.morning}</div>
-                <div>Evening: {clinic.evening}</div>
+                <div>Morning: {formatTime12Hour(clinic.morning)}</div>
+                {clinic.afternoon && <div>Afternoon: {formatTime12Hour(clinic.afternoon)}</div>}
+                <div>Evening: {formatTime12Hour(clinic.evening)}</div>
               </div>
             </div>
-            <div className="flex items-center gap-2.5">
-              <CalendarDays className="h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
-              <span className="text-xs tabular-nums">Up to {clinic.max} tokens per session</span>
+            <div className="flex items-start gap-2.5">
+              <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-[#0a8d96] dark:text-[#5ccbc6]" />
+              <div className="space-y-0.5 text-xs tabular-nums">
+                <div>Up to {clinic.max} tokens per session</div>
+                <div>Days: {formatWorkingDays(clinic.workingDays)}</div>
+              </div>
             </div>
           </div>
 
@@ -1410,7 +1511,7 @@ export const BookView: React.FC<BookViewProps> = ({
             clinic={clinic}
             patientName={name.trim()}
             bookingDate={date}
-            session={session}
+            session={selectedSession}
             amountInr={
               pendingBookingAuth
                 ? repeatDays > 0 && Boolean(pendingBookingAuth.repeat)

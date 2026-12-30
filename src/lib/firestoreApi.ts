@@ -43,7 +43,7 @@ import {
   TenureUnit,
   TokenBooking,
 } from '../types';
-import { addDays, addMonths, today, uid } from './storage';
+import { addDays, addMonths, formatTime12Hour, isDateOnWorkingDay, normalizeWorkingDays, today, uid } from './storage';
 import {
   auth,
   db,
@@ -89,8 +89,12 @@ export function mapClinicDoc(id: string, data: Record<string, unknown>): CloudCl
     phone: String(data.phone || ''),
     fee: Number(data.fee || 0),
     max: Number(data.max || 20),
-    morning: String(data.morning || '09:00 – 13:00'),
-    evening: String(data.evening || '17:00 – 20:00'),
+    morning: formatTime12Hour(String(data.morning || '9:00 AM – 1:00 PM')),
+    afternoon: typeof data.afternoon === 'string' ? formatTime12Hour(data.afternoon) : '',
+    evening: formatTime12Hour(String(data.evening || '5:00 PM – 8:00 PM')),
+    workingDays: Array.isArray(data.workingDays)
+      ? normalizeWorkingDays(data.workingDays as number[])
+      : [],
     sub: {
       plan: String(data.subPlan || 'Free trial (14 days)'),
       expires: String(data.subExpires || today()),
@@ -129,7 +133,11 @@ export function mapTokenDoc(id: string, data: Record<string, unknown>): TokenBoo
     gender: String(data.gender || 'Female'),
     reason: String(data.reason || ''),
     date: String(data.date || today()),
-    session: (data.session === 'evening' ? 'evening' : 'morning') as SessionKey,
+    session: (data.session === 'evening'
+      ? 'evening'
+      : data.session === 'afternoon'
+        ? 'afternoon'
+        : 'morning') as SessionKey,
     fee: Number(data.fee || 0),
     no: Number(data.no || 1),
     method: (data.method === 'card' || data.method === 'upi' ? data.method : 'cash') as PaymentMethod,
@@ -269,8 +277,8 @@ export async function seedStarterClinic(adminEmail: string): Promise<void> {
       phone: '9800000001',
       fee: 300,
       max: 20,
-      morning: '09:00 – 13:00',
-      evening: '17:00 – 20:00',
+      morning: '9:00 AM – 1:00 PM',
+      evening: '5:00 PM – 8:00 PM',
       subPlan: 'Yearly',
       subExpires: addDays(365),
       subSuspended: false,
@@ -317,7 +325,9 @@ export async function createClinicInCloud(input: {
   fee: number;
   max: number;
   morning: string;
+  afternoon?: string;
   evening: string;
+  workingDays?: number[];
   doctorEmail: string;
   doctorImage?: string;
   repeatDays?: number;
@@ -355,8 +365,10 @@ export async function createClinicInCloud(input: {
       phone: input.phone.slice(0, 20),
       fee: Math.max(0, Math.min(100000, input.fee)),
       max: Math.max(1, Math.min(500, input.max)),
-      morning: input.morning.slice(0, 60) || '09:00 – 13:00',
-      evening: input.evening.slice(0, 60) || '17:00 – 20:00',
+      morning: formatTime12Hour(input.morning.slice(0, 60)) || '9:00 AM – 1:00 PM',
+      afternoon: formatTime12Hour((input.afternoon || '').trim()).slice(0, 60),
+      evening: formatTime12Hour(input.evening.slice(0, 60)) || '5:00 PM – 8:00 PM',
+      workingDays: normalizeWorkingDays(input.workingDays),
       subPlan: planName,
       subExpires: to,
       subSuspended: false,
@@ -495,7 +507,9 @@ export async function updateClinicSettings(
     fee: number;
     max: number;
     morning: string;
+    afternoon?: string;
     evening: string;
+    workingDays?: number[];
     upiId?: string;
     doctorImage?: string;
     repeatDays?: number;
@@ -503,6 +517,12 @@ export async function updateClinicSettings(
   }
 ): Promise<void> {
   const payload: Record<string, unknown> = { ...patch };
+  if (typeof patch.afternoon === 'string') {
+    payload.afternoon = patch.afternoon.trim().slice(0, 60);
+  }
+  if (Array.isArray(patch.workingDays)) {
+    payload.workingDays = normalizeWorkingDays(patch.workingDays);
+  }
   if (typeof patch.upiId === 'string') {
     const cleanUpi = patch.upiId.replace(/\s+/g, '').trim().toLowerCase().slice(0, 100);
     if (cleanUpi && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/.test(cleanUpi)) {
@@ -620,12 +640,13 @@ export function isDateClosedByHolidays(
 
 /**
  * Counts clinic working days strictly after `fromDate` up to and including `toDate`,
- * skipping any date inside `holidays`.
+ * skipping any date inside `holidays` or weekly non-working days.
  */
 export function countWorkingDaysBetween(
   fromDate: string,
   toDate: string,
-  holidays?: Array<{ from?: string; to?: string }> | null
+  holidays?: Array<{ from?: string; to?: string }> | null,
+  workingDays?: number[] | null
 ): number {
   if (!fromDate || !toDate || toDate <= fromDate) return 0;
   const fromMs = isoDateToUtcMs(fromDate);
@@ -633,13 +654,19 @@ export function countWorkingDaysBetween(
   if (fromMs === null || toMs === null) return 0;
   const calendarDiff = Math.round((toMs - fromMs) / 86400000);
   if (calendarDiff <= 0) return 0;
-  if (!Array.isArray(holidays) || holidays.length === 0) return calendarDiff;
+  const hasHolidays = Array.isArray(holidays) && holidays.length > 0;
+  const normalizedWorking = normalizeWorkingDays(workingDays);
+  const hasWeeklyOff = normalizedWorking.length > 0 && normalizedWorking.length < 7;
+  if (!hasHolidays && !hasWeeklyOff) return calendarDiff;
   if (calendarDiff > 730) return calendarDiff;
 
   let working = 0;
   for (let i = 1; i <= calendarDiff; i += 1) {
     const cur = shiftIsoDate(fromDate, i);
-    if (!isDateClosedByHolidays(cur, holidays)) {
+    if (
+      !isDateClosedByHolidays(cur, holidays) &&
+      (!hasWeeklyOff || isDateOnWorkingDay(cur, normalizedWorking))
+    ) {
       working += 1;
     }
   }
@@ -648,17 +675,22 @@ export function countWorkingDaysBetween(
 
 /**
  * Returns the last valid ISO date for a repeat token counted in clinic working days
- * (excluding any date marked closed in `holidays`), plus how many closed days were skipped.
+ * (excluding any date marked closed in `holidays` or weekly off days), plus how many
+ * closed days were skipped.
  */
 export function computeRepeatValidTill(
   visitDate: string,
   repeatDays: number,
-  holidays?: Array<{ from?: string; to?: string }> | null
+  holidays?: Array<{ from?: string; to?: string }> | null,
+  workingDays?: number[] | null
 ): { validTill: string; skippedClosedDays: number } {
   if (!visitDate || repeatDays <= 0) {
     return { validTill: visitDate, skippedClosedDays: 0 };
   }
-  if (!Array.isArray(holidays) || holidays.length === 0) {
+  const hasHolidays = Array.isArray(holidays) && holidays.length > 0;
+  const normalizedWorking = normalizeWorkingDays(workingDays);
+  const hasWeeklyOff = normalizedWorking.length > 0 && normalizedWorking.length < 7;
+  if (!hasHolidays && !hasWeeklyOff) {
     return { validTill: shiftIsoDate(visitDate, repeatDays), skippedClosedDays: 0 };
   }
 
@@ -669,7 +701,10 @@ export function computeRepeatValidTill(
 
   for (let step = 1; step <= maxSteps && working < repeatDays; step += 1) {
     cur = shiftIsoDate(visitDate, step);
-    if (isDateClosedByHolidays(cur, holidays)) {
+    if (
+      isDateClosedByHolidays(cur, holidays) ||
+      (hasWeeklyOff && !isDateOnWorkingDay(cur, normalizedWorking))
+    ) {
       skipped += 1;
     } else {
       working += 1;
@@ -682,11 +717,12 @@ export function isRepeatDateEligible(
   visitDate: string,
   bookingDate: string,
   repeatDays: number,
-  holidays?: Array<{ from?: string; to?: string }> | null
+  holidays?: Array<{ from?: string; to?: string }> | null,
+  workingDays?: number[] | null
 ): boolean {
   if (!visitDate || !bookingDate || repeatDays <= 0) return false;
   if (visitDate > bookingDate) return false;
-  return countWorkingDaysBetween(visitDate, bookingDate, holidays) <= repeatDays;
+  return countWorkingDaysBetween(visitDate, bookingDate, holidays, workingDays) <= repeatDays;
 }
 
 export async function fetchPatientPastVisits(
@@ -728,6 +764,7 @@ export function findEligibleRepeatVisit(params: {
   repeatDays: number;
   bookingDate: string;
   holidays?: ClinicHoliday[];
+  workingDays?: number[];
   formPhone?: string;
   userUid: string;
   authEmail?: string | null;
@@ -740,6 +777,7 @@ export function findEligibleRepeatVisit(params: {
     repeatDays,
     bookingDate,
     holidays,
+    workingDays,
     records,
     tokens,
     requireRegisteredMobile = true,
@@ -782,7 +820,7 @@ export function findEligibleRepeatVisit(params: {
     if (r.tokenId && repeatTokenIds.has(r.tokenId)) return;
     if (!/^\d{10}$/.test(r.phone)) return;
     if (!matchesPatient(r.phone)) return;
-    if (isRepeatDateEligible(r.date, bookingDate, repeatDays, holidays)) {
+    if (isRepeatDateEligible(r.date, bookingDate, repeatDays, holidays, workingDays)) {
       candidates.push({
         refType: 'record',
         refId: r.id,
@@ -800,7 +838,7 @@ export function findEligibleRepeatVisit(params: {
     if (t.visitType === 'repeat') return;
     if (!/^\d{10}$/.test(t.phone)) return;
     if (!matchesPatient(t.phone)) return;
-    if (isRepeatDateEligible(t.date, bookingDate, repeatDays, holidays)) {
+    if (isRepeatDateEligible(t.date, bookingDate, repeatDays, holidays, workingDays)) {
       candidates.push({
         refType: 'token',
         refId: t.id,
@@ -821,7 +859,8 @@ export function findEligibleRepeatVisit(params: {
   const { validTill, skippedClosedDays } = computeRepeatValidTill(
     best.visitDate,
     repeatDays,
-    holidays
+    holidays,
+    workingDays
   );
   return {
     refType: best.refType,
@@ -887,6 +926,9 @@ export async function bookTokenTransaction(params: {
       const clinicHolidays = Array.isArray(clinicData.holidays)
         ? (clinicData.holidays as Array<{ from?: string; to?: string; note?: string }>)
         : [];
+      const clinicWorkingDays = Array.isArray(clinicData.workingDays)
+        ? normalizeWorkingDays(clinicData.workingDays as number[])
+        : [];
 
       if (visitType === 'repeat') {
         if (repeatDays <= 0) {
@@ -898,7 +940,15 @@ export async function bookTokenTransaction(params: {
               'Repeat token requires a verified previous consultation record within the free follow-up window.'
             );
           }
-          if (!isRepeatDateEligible(params.prevVisitDate, params.date, repeatDays, clinicHolidays)) {
+          if (
+            !isRepeatDateEligible(
+              params.prevVisitDate,
+              params.date,
+              repeatDays,
+              clinicHolidays,
+              clinicWorkingDays
+            )
+          ) {
             throw new Error(
               `Repeat token is only valid within ${repeatDays} clinic working day${repeatDays === 1 ? '' : 's'} of your previous consultation.`
             );
@@ -908,6 +958,17 @@ export async function bookTokenTransaction(params: {
       const effectiveFee = visitType === 'repeat' ? repeatFee : clinicFee;
 
       if (!isEmergency) {
+        if (
+          params.session === 'afternoon' &&
+          !String(clinicData.afternoon || '').trim()
+        ) {
+          throw new Error('This clinic does not have an afternoon session.');
+        }
+        if (!isDateOnWorkingDay(params.date, clinicWorkingDays)) {
+          throw new Error(
+            'Clinic is closed on this weekday. Please select a working day.'
+          );
+        }
         const hitHoliday = clinicHolidays.find(
           (h) => h && h.from && h.to && h.from <= params.date && params.date <= h.to
         );
@@ -1552,7 +1613,7 @@ export function mapLabDoc(id: string, data: Record<string, unknown>): Lab {
     city: String(data.city || ''),
     address: String(data.address || ''),
     phone: String(data.phone || ''),
-    timings: String(data.timings || '08:00 – 20:00'),
+    timings: formatTime12Hour(String(data.timings || '8:00 AM – 8:00 PM')),
     services: String(data.services || ''),
     suspended,
     sub: subExpires
@@ -1665,7 +1726,7 @@ export async function createLabInCloud(input: {
       city: input.city.trim().slice(0, 80),
       address: input.address.trim().slice(0, 240),
       phone: input.phone.trim().slice(0, 20),
-      timings: input.timings.trim().slice(0, 120) || '08:00 – 20:00',
+      timings: formatTime12Hour(input.timings.trim()).slice(0, 120) || '8:00 AM – 8:00 PM',
       services: input.services.trim().slice(0, 400),
       suspended: false,
       subPlan: planName,

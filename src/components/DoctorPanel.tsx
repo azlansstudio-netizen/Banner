@@ -25,6 +25,7 @@ import {
   db as firestoreDb,
   handleFirestoreError,
   OperationType,
+  provisionStaffAuthAccount,
 } from '../lib/firebase';
 import {
   addStaffMemberCloud,
@@ -752,7 +753,8 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
         <StaffTab
           clinic={enrichedClinic}
           currentStaff={currentStaffMember}
-          onAddStaff={async (name, email, role) => {
+          onAddStaff={async (name, email, role, pin) => {
+            await provisionStaffAuthAccount(email, pin, name);
             await addStaffMemberCloud(enrichedClinic, name, email, role);
           }}
           onRemoveStaff={async (staff) => {

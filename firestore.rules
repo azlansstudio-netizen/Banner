@@ -66,7 +66,7 @@ service cloud.firestore {
     }
 
     function isValidSession(s) {
-      return s == 'morning' || s == 'evening';
+      return s == 'morning' || s == 'afternoon' || s == 'evening';
     }
 
     function isValidRole(r) {
@@ -169,7 +169,7 @@ service cloud.firestore {
         ]) &&
         d.keys().hasOnly([
           'name', 'doctor', 'spec', 'city', 'address', 'phone',
-          'fee', 'max', 'morning', 'evening',
+          'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays',
           'subPlan', 'subExpires', 'subSuspended',
           'ownerEmail', 'staffRoles', 'upiId', 'doctorImage', 'holidays', 'repeatDays', 'repeatFee', 'lastRenewRef', 'createdAt', 'updatedAt'
         ]) &&
@@ -182,7 +182,9 @@ service cloud.firestore {
         d.fee is number && d.fee >= 0 && d.fee <= 100000 &&
         d.max is number && d.max >= 1 && d.max <= 500 &&
         d.morning is string && d.morning.size() >= 1 && d.morning.size() <= 60 &&
+        (!('afternoon' in d) || (d.afternoon is string && d.afternoon.size() <= 60)) &&
         d.evening is string && d.evening.size() >= 1 && d.evening.size() <= 60 &&
+        (!('workingDays' in d) || (d.workingDays is list && d.workingDays.size() <= 7 && (d.workingDays.size() == 0 || d.workingDays[0] is number))) &&
         d.subPlan is string && d.subPlan.size() >= 1 && d.subPlan.size() <= 80 &&
         isValidDateStr(d.subExpires) &&
         d.subSuspended is bool &&
@@ -669,7 +671,7 @@ service cloud.firestore {
             staffRoleInClinicData(existing()) == 'doctor' &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'doctor', 'spec', 'city', 'address', 'phone',
-              'fee', 'max', 'morning', 'evening', 'upiId', 'staffRoles', 'doctorImage', 'holidays', 'repeatDays', 'repeatFee', 'updatedAt'
+              'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays', 'upiId', 'staffRoles', 'doctorImage', 'holidays', 'repeatDays', 'repeatFee', 'updatedAt'
             ])
           ) ||
           (

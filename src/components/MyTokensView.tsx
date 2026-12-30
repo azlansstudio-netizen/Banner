@@ -7,6 +7,8 @@ import {
   ConsultationRecord,
   LabReport,
   SESS_NAME,
+  SESSION_ORDER,
+  SessionKey,
   TokenBooking,
 } from '../types';
 import {
@@ -278,7 +280,7 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
     const entries = watchedSlotKeys.split(',').filter(Boolean);
     const unsubs = entries.map((composite) => {
       const [clinicId, date, session] = composite.split('|');
-      const sId = slotDocId(date, session as 'morning' | 'evening');
+      const sId = slotDocId(date, session as SessionKey);
       const slotRef = doc(firestoreDb, 'clinics', clinicId, 'slots', sId);
       return onSnapshot(
         slotRef,
@@ -380,7 +382,7 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
         if (b.status === 'inroom' && a.status !== 'inroom') return 1;
         return (
           a.date.localeCompare(b.date) ||
-          (a.session === 'morning' && b.session === 'evening' ? -1 : a.session === b.session ? 0 : 1) ||
+          SESSION_ORDER[a.session] - SESSION_ORDER[b.session] ||
           a.no - b.no
         );
       });

@@ -1,9 +1,17 @@
 import React, { useRef, useState } from 'react';
-import { Download, Trash2, Upload } from 'lucide-react';
-import { Clinic, ClinicDatabase, ROLE_NAME, StaffMember, StaffRole } from '../../types';
-import { exportDatabaseJson } from '../../lib/storage';
+import { Download, Eye, EyeOff, Trash2, Upload } from 'lucide-react';
+import {
+  Clinic,
+  ClinicDatabase,
+  DEFAULT_WORKING_DAYS,
+  ROLE_NAME,
+  StaffMember,
+  StaffRole,
+  WEEKDAY_LABELS,
+} from '../../types';
+import { exportDatabaseJson, formatTime12Hour, formatWorkingDays, normalizeWorkingDays } from '../../lib/storage';
 import { compressDoctorPhoto } from '../../lib/imageUpload';
-import { authEmailToDisplay, resolveAccountIdentifier } from '../../lib/firebase';
+import { authEmailToDisplay, isFourDigitPin, resolveAccountIdentifier } from '../../lib/firebase';
 import { isValidUpiId, normalizeUpiId } from '../../lib/upi';
 import { DoctorAvatar } from '../ui/DoctorAvatar';
 import { Modal } from '../ui/Modal';
@@ -11,7 +19,7 @@ import { Modal } from '../ui/Modal';
 interface StaffTabProps {
   clinic: Clinic;
   currentStaff: StaffMember;
-  onAddStaff: (name: string, email: string, role: StaffRole) => Promise<void>;
+  onAddStaff: (name: string, email: string, role: StaffRole, pin: string) => Promise<void>;
   onRemoveStaff: (staff: StaffMember) => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -25,6 +33,8 @@ export const StaffTab: React.FC<StaffTabProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [role, setRole] = useState<StaffRole>('rec1');
   const [busy, setBusy] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<StaffMember | null>(null);
@@ -36,12 +46,17 @@ export const StaffTab: React.FC<StaffTabProps> = ({
     if (!resolved) {
       return onToast('Enter a valid 10-digit mobile number');
     }
+    if (!isFourDigitPin(pin)) {
+      return onToast('Enter a 4-digit numeric login PIN password');
+    }
     setBusy(true);
     try {
-      await onAddStaff(name.trim(), resolved.authEmail, role);
-      onToast(`${name.trim()} added`);
+      await onAddStaff(name.trim(), resolved.authEmail, role, pin.trim());
+      onToast(`${name.trim()} added — can now sign in with mobile & 4-digit PIN`);
       setName('');
       setEmail('');
+      setPin('');
+      setShowPin(false);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to add staff');
     } finally {
@@ -125,14 +140,14 @@ export const StaffTab: React.FC<StaffTabProps> = ({
         <p className="mt-4 text-xs leading-relaxed text-[#566d6f] dark:text-[#8ea8aa]">
           <strong className="text-[#12292b] dark:text-[#e6f1f1]">Doctor:</strong> full access (queue, stock, consultations, history, payments, staff, settings).{' '}
           <strong className="text-[#12292b] dark:text-[#e6f1f1]">Receptionist 1–3:</strong> queue, walk-ins, add new medicines, no-shows, and treatment entry (no payments).{' '}
-          <strong className="text-[#12292b] dark:text-[#e6f1f1]">Cashier:</strong> Payments tab only. Staff sign in with the mobile number assigned below (after creating their account with the same number).
+          <strong className="text-[#12292b] dark:text-[#e6f1f1]">Cashier:</strong> Payments tab only. Staff sign in immediately using the mobile number and 4-digit PIN assigned below.
         </p>
       </div>
 
       <div className="rounded-xl border border-[#dbe6e6] bg-white p-5 dark:border-[#24393b] dark:bg-[#142224] sm:p-6">
         <h2 className="text-lg font-bold text-[#12292b] dark:text-[#e6f1f1]">Add staff member</h2>
         <form onSubmit={handleAdd} className="mt-4 space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
                 Name
@@ -140,9 +155,10 @@ export const StaffTab: React.FC<StaffTabProps> = ({
               <input
                 type="text"
                 autoComplete="off"
+                placeholder="Staff full name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
+                className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
               />
             </div>
             <div>
@@ -155,9 +171,34 @@ export const StaffTab: React.FC<StaffTabProps> = ({
                 autoComplete="off"
                 placeholder="10-digit mobile number"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
+                onChange={(e) => setEmail(e.target.value.replace(/[^\d+\s-]/g, '').slice(0, 14))}
+                className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                4-digit login PIN
+              </label>
+              <div className="relative">
+                <input
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={4}
+                  placeholder="e.g. 4821"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] py-2 pr-9 pl-3 font-mono text-sm tracking-widest tabular-nums text-[#12292b] placeholder:tracking-normal placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
+                />
+                <button
+                  type="button"
+                  aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                  onClick={() => setShowPin((v) => !v)}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#566d6f] hover:text-[#12292b] dark:text-[#8ea8aa] dark:hover:text-[#e6f1f1]"
+                >
+                  {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
@@ -229,7 +270,9 @@ interface SettingsTabProps {
     fee: number;
     max: number;
     morning: string;
+    afternoon?: string;
     evening: string;
+    workingDays?: number[];
     upiId?: string;
     doctorImage?: string;
     repeatDays?: number;
@@ -254,13 +297,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     phone: clinic.phone,
     fee: String(clinic.fee),
     max: String(clinic.max),
-    morning: clinic.morning,
-    evening: clinic.evening,
+    morning: formatTime12Hour(clinic.morning),
+    afternoon: formatTime12Hour(clinic.afternoon || ''),
+    evening: formatTime12Hour(clinic.evening),
     repeatDays: String(typeof clinic.repeatDays === 'number' ? clinic.repeatDays : 7),
     repeatFee: String(typeof clinic.repeatFee === 'number' ? clinic.repeatFee : 0),
     upiId: clinic.upiId || '',
     doctorImage: clinic.doctorImage || '',
   });
+  const [workingDays, setWorkingDays] = useState<number[]>(
+    Array.isArray(clinic.workingDays) && clinic.workingDays.length > 0
+      ? normalizeWorkingDays(clinic.workingDays)
+      : [...DEFAULT_WORKING_DAYS]
+  );
   const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -294,8 +343,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         phone: form.phone.trim(),
         fee: Math.max(0, Number(form.fee) || 0),
         max: Math.max(1, Number(form.max) || 1),
-        morning: form.morning.trim(),
-        evening: form.evening.trim(),
+        morning: formatTime12Hour(form.morning.trim()),
+        afternoon: formatTime12Hour(form.afternoon.trim()),
+        evening: formatTime12Hour(form.evening.trim()),
+        workingDays: normalizeWorkingDays(workingDays),
         upiId: cleanUpi,
         repeatDays: Math.max(0, Math.min(365, Math.round(Number(form.repeatDays) || 0))),
         repeatFee: Math.max(0, Math.min(100000, Math.round(Number(form.repeatFee) || 0))),
@@ -387,7 +438,59 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             {field('fee', 'Consultation fee (₹)', 'number')}
             {field('max', 'Tokens per session', 'number')}
             {field('morning', 'Morning timing')}
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                Afternoon timing (optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. 1:30 PM – 4:30 PM"
+                value={form.afternoon}
+                onChange={(e) => setForm((prev) => ({ ...prev, afternoon: e.target.value }))}
+                className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] tabular-nums placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
+              />
+            </div>
             {field('evening', 'Evening timing')}
+            <div className="sm:col-span-2 lg:col-span-3">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                  Working days
+                </label>
+                <span className="text-[11px] font-semibold text-[#0a5c5c] dark:text-[#5ccbc6]">
+                  {formatWorkingDays(workingDays)}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {WEEKDAY_LABELS.map(({ day, short, label }) => {
+                  const active = workingDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={label}
+                      onClick={() => {
+                        setWorkingDays((prev) => {
+                          const exists = prev.includes(day);
+                          if (exists && prev.length === 1) return prev;
+                          const next = exists
+                            ? prev.filter((d) => d !== day)
+                            : [...prev, day];
+                          return normalizeWorkingDays(next);
+                        });
+                      }}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? 'border-[#0f7b7b] bg-[#0f7b7b] text-white dark:border-[#2fa59f] dark:bg-[#2fa59f] dark:text-[#081213]'
+                          : 'border-[#d6e4e4] bg-[#f7fbfb] text-[#566d6f] hover:border-[#0f7b7b]/50 hover:text-[#0f7b7b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#8ea8aa]'
+                      }`}
+                    >
+                      {short}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             {field('repeatDays', 'Repeat token tenure (working days, 0 = off)', 'number')}
             {field('repeatFee', 'Repeat token fee (₹, 0 = free)', 'number')}
             <div className="sm:col-span-2 lg:col-span-3">

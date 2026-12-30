@@ -1,6 +1,6 @@
 export type StaffRole = 'doctor' | 'cashier' | 'rec1' | 'rec2' | 'rec3';
 
-export type SessionKey = 'morning' | 'evening';
+export type SessionKey = 'morning' | 'afternoon' | 'evening';
 
 export type TokenStatus = 'waiting' | 'inroom' | 'done' | 'cancelled' | 'noshow';
 
@@ -58,7 +58,9 @@ export interface Clinic {
   fee: number;
   max: number;
   morning: string;
+  afternoon?: string;
   evening: string;
+  workingDays?: number[];
   pin?: string;
   staff: StaffMember[];
   stock: StockItem[];
@@ -199,8 +201,27 @@ export const ROLE_NAME: Record<StaffRole, string> = {
 
 export const SESS_NAME: Record<SessionKey, string> = {
   morning: 'Morning',
+  afternoon: 'Afternoon',
   evening: 'Evening',
 };
+
+export const SESSION_ORDER: Record<SessionKey, number> = {
+  morning: 0,
+  afternoon: 1,
+  evening: 2,
+};
+
+export const WEEKDAY_LABELS: Array<{ day: number; short: string; label: string }> = [
+  { day: 0, short: 'Sun', label: 'Sunday' },
+  { day: 1, short: 'Mon', label: 'Monday' },
+  { day: 2, short: 'Tue', label: 'Tuesday' },
+  { day: 3, short: 'Wed', label: 'Wednesday' },
+  { day: 4, short: 'Thu', label: 'Thursday' },
+  { day: 5, short: 'Fri', label: 'Friday' },
+  { day: 6, short: 'Sat', label: 'Saturday' },
+];
+
+export const DEFAULT_WORKING_DAYS: number[] = [1, 2, 3, 4, 5, 6];
 
 export const STOCK_UNITS = [
   'tablets',

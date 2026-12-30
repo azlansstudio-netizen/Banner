@@ -62,7 +62,7 @@ import {
   UpiPaymentRequest,
 } from '../lib/firestoreApi';
 import { compressReportAttachment } from '../lib/imageUpload';
-import { fmtDate, inr, isLabActive, labDaysLeft, today } from '../lib/storage';
+import { fmtDate, formatTime12Hour, inr, isLabActive, labDaysLeft, today } from '../lib/storage';
 import { useLanguage } from '../lib/i18n';
 import { Modal } from './ui/Modal';
 import { AdminContactCard } from './ui/AdminContactCard';
@@ -211,7 +211,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
     city: '',
     address: '',
     phone: '',
-    timings: '08:00 – 20:00',
+    timings: '8:00 AM – 8:00 PM',
     services: 'Blood Test, CBC, Thyroid, Diabetes / Sugar, Lipid Profile, Urine Test',
     ownerName: '',
     ownerMobile: '',
@@ -644,7 +644,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
         city: '',
         address: '',
         phone: '',
-        timings: '08:00 – 20:00',
+        timings: '8:00 AM – 8:00 PM',
         services: 'Blood Test, CBC, Thyroid, Diabetes / Sugar, Lipid Profile, Urine Test',
         ownerName: '',
         ownerMobile: '',
@@ -802,7 +802,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
                   city: '',
                   address: '',
                   phone: '',
-                  timings: '08:00 – 20:00',
+                  timings: '8:00 AM – 8:00 PM',
                   services: 'Blood Test, CBC, Thyroid, Diabetes / Sugar, Lipid Profile, Urine Test',
                   ownerName: '',
                   ownerMobile: '',
@@ -2414,7 +2414,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
                           </h2>
                           <div className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-[#566d6f] dark:text-[#8ea8aa]">
                             <Clock className="h-3.5 w-3.5 shrink-0 text-[#0f7b7b] dark:text-[#5ccbc6]" />
-                            <span>{lab.timings}</span>
+                            <span>{formatTime12Hour(lab.timings)}</span>
                           </div>
                         </div>
                       </div>

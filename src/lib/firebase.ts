@@ -190,6 +190,23 @@ export function describeAuthError(error: unknown): AuthErrorDetails {
   }
 }
 
+export function isFourDigitPin(raw: string): boolean {
+  return /^\d{4}$/.test(raw.trim());
+}
+
+/**
+ * Firebase Auth requires at least 6 characters for Email/Password accounts.
+ * 4-digit numeric staff PINs are deterministically expanded without altering
+ * normal 6+ character passwords used by patients or admins.
+ */
+export function resolveAuthPassword(raw: string): string {
+  const trimmed = raw.trim();
+  if (isFourDigitPin(trimmed)) {
+    return `DVG#${trimmed}!pin`;
+  }
+  return raw;
+}
+
 export async function signInWithMobilePassword(
   identifier: string,
   password: string
@@ -198,7 +215,8 @@ export async function signInWithMobilePassword(
   if (!resolved) {
     throw new Error('Enter a valid 10-digit mobile number.');
   }
-  const cred = await signInWithEmailAndPassword(auth, resolved.authEmail, password);
+  const authPassword = resolveAuthPassword(password);
+  const cred = await signInWithEmailAndPassword(auth, resolved.authEmail, authPassword);
   return cred.user;
 }
 
@@ -291,6 +309,78 @@ export async function provisionMobileAdminAuthUid(
           ) {
             throw new Error(
               'This mobile number already has an account. Enter that account’s current password to grant it Admin access.'
+            );
+          }
+          throw signInErr;
+        }
+      } else {
+        throw err;
+      }
+    }
+
+    if (cleanName && !targetUser.displayName) {
+      await updateProfile(targetUser, { displayName: cleanName }).catch(() => {});
+    }
+
+    return targetUser.uid;
+  } finally {
+    await signOut(secAuth).catch(() => {});
+    await deleteApp(secondaryApp).catch(() => {});
+  }
+}
+
+export async function provisionStaffAuthAccount(
+  identifierOrMobile: string,
+  pin4: string,
+  displayName?: string
+): Promise<string> {
+  const resolved = resolveAccountIdentifier(identifierOrMobile);
+  if (!resolved) {
+    throw new Error('Enter a valid 10-digit mobile number.');
+  }
+  const cleanPin = pin4.trim();
+  if (!isFourDigitPin(cleanPin)) {
+    throw new Error('Enter a 4-digit numeric PIN password for staff login.');
+  }
+  const authPassword = resolveAuthPassword(cleanPin);
+
+  const secondaryApp = initializeApp(
+    firebaseConfig,
+    `staff_prov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const secAuth = initializeAuth(secondaryApp, {
+    persistence: inMemoryPersistence,
+  });
+
+  const cleanName = (displayName || '').trim().slice(0, 80);
+
+  try {
+    let targetUser: User;
+    try {
+      const cred = await createUserWithEmailAndPassword(
+        secAuth,
+        resolved.authEmail,
+        authPassword
+      );
+      targetUser = cred.user;
+    } catch (err) {
+      const code = getAuthErrorCode(err);
+      if (code === 'auth/email-already-in-use') {
+        try {
+          const existingCred = await signInWithEmailAndPassword(
+            secAuth,
+            resolved.authEmail,
+            authPassword
+          );
+          targetUser = existingCred.user;
+        } catch (signInErr) {
+          const signInCode = getAuthErrorCode(signInErr);
+          if (
+            signInCode === 'auth/wrong-password' ||
+            signInCode === 'auth/invalid-credential'
+          ) {
+            throw new Error(
+              'This mobile number already has a login account with a different password or PIN. Use that staff member’s current 4-digit PIN or another mobile number.'
             );
           }
           throw signInErr;

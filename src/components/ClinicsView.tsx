@@ -2,14 +2,25 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarOff, Clock, Eye, EyeOff, KeyRound, MapPin, Plus, QrCode, Shield, Trash2, Upload } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { ClinicDatabase, PLANS, PlanKey, SubscriptionPayment, TenureUnit } from '../types';
+import {
+  ClinicDatabase,
+  DEFAULT_WORKING_DAYS,
+  PLANS,
+  PlanKey,
+  SubscriptionPayment,
+  TenureUnit,
+  WEEKDAY_LABELS,
+} from '../types';
 import {
   fmtDate,
   formatHolidayRange,
+  formatTime12Hour,
+  formatWorkingDays,
   getActiveClinics,
   getUpcomingHolidays,
   inr,
   isClinicActive,
+  normalizeWorkingDays,
 } from '../lib/storage';
 import {
   authEmailToDisplay,
@@ -92,8 +103,10 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
     phone: '',
     fee: '300',
     max: '20',
-    morning: '09:00 – 13:00',
-    evening: '17:00 – 20:00',
+    morning: '9:00 AM – 1:00 PM',
+    afternoon: '',
+    evening: '5:00 PM – 8:00 PM',
+    workingDays: [...DEFAULT_WORKING_DAYS],
     doctorEmail: '',
     doctorImage: '',
     doctorImageInfo: '',
@@ -288,6 +301,9 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
     if (cleanUpi && !isValidUpiId(cleanUpi)) {
       return onToast('Enter a valid Doctor / Clinic UPI ID (e.g. drsharma@okaxis) or leave blank');
     }
+    if (kForm.workingDays.length === 0) {
+      return onToast('Select at least one working day for the clinic');
+    }
 
     setBusy(true);
     try {
@@ -300,8 +316,10 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
         phone: kForm.phone.trim(),
         fee: Math.max(0, Number(kForm.fee) || 0),
         max: Math.max(1, Number(kForm.max) || 1),
-        morning: kForm.morning.trim() || '09:00 – 13:00',
-        evening: kForm.evening.trim() || '17:00 – 20:00',
+        morning: formatTime12Hour(kForm.morning.trim()) || '9:00 AM – 1:00 PM',
+        afternoon: formatTime12Hour(kForm.afternoon.trim()),
+        evening: formatTime12Hour(kForm.evening.trim()) || '5:00 PM – 8:00 PM',
+        workingDays: normalizeWorkingDays(kForm.workingDays),
         doctorEmail: resolvedDoctor.authEmail,
         doctorImage: kForm.doctorImage,
         repeatDays: Math.max(0, Math.min(365, Math.round(Number(kForm.repeatDays) || 0))),
@@ -323,8 +341,10 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
         phone: '',
         fee: '300',
         max: '20',
-        morning: '09:00 – 13:00',
-        evening: '17:00 – 20:00',
+        morning: '9:00 AM – 1:00 PM',
+        afternoon: '',
+        evening: '5:00 PM – 8:00 PM',
+        workingDays: [...DEFAULT_WORKING_DAYS],
         doctorEmail: '',
         doctorImage: '',
         doctorImageInfo: '',
@@ -714,6 +734,18 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                    Afternoon timing (optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 1:30 PM – 4:30 PM"
+                    value={kForm.afternoon}
+                    onChange={(e) => setKForm((p) => ({ ...p, afternoon: e.target.value }))}
+                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm tabular-nums text-[#12292b] placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
                     Evening timing
                   </label>
                   <input
@@ -722,6 +754,48 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                     onChange={(e) => setKForm((p) => ({ ...p, evening: e.target.value }))}
                     className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
                   />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Working days *
+                    </label>
+                    <span className="text-[11px] font-semibold text-[#0a5c5c] dark:text-[#5ccbc6]">
+                      {formatWorkingDays(kForm.workingDays)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {WEEKDAY_LABELS.map(({ day, short, label }) => {
+                      const active = kForm.workingDays.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={label}
+                          onClick={() => {
+                            setKForm((p) => {
+                              const exists = p.workingDays.includes(day);
+                              if (exists && p.workingDays.length === 1) {
+                                return p;
+                              }
+                              const next = exists
+                                ? p.workingDays.filter((d) => d !== day)
+                                : [...p.workingDays, day];
+                              return { ...p, workingDays: normalizeWorkingDays(next) };
+                            });
+                          }}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            active
+                              ? 'border-[#0f7b7b] bg-[#0f7b7b] text-white dark:border-[#2fa59f] dark:bg-[#2fa59f] dark:text-[#081213]'
+                              : 'border-[#d6e4e4] bg-[#f7fbfb] text-[#566d6f] hover:border-[#0f7b7b]/50 hover:text-[#0f7b7b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#8ea8aa]'
+                          }`}
+                        >
+                          {short}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
@@ -1338,7 +1412,11 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                   <div className="flex items-start gap-1.5 tabular-nums">
                     <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0f7b7b] dark:text-[#5ccbc6]" />
                     <span>
-                      Morning {c.morning} · Evening {c.evening}
+                      Morning {formatTime12Hour(c.morning)}
+                      {c.afternoon ? ` · Afternoon ${formatTime12Hour(c.afternoon)}` : ''} · Evening {formatTime12Hour(c.evening)}
+                      {Array.isArray(c.workingDays) && c.workingDays.length > 0 && c.workingDays.length < 7
+                        ? ` · ${formatWorkingDays(c.workingDays)}`
+                        : ''}
                     </span>
                   </div>
                   {(() => {
