@@ -417,52 +417,52 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Catchy Yellow Glowing Guided Booking Border ---------- */
-@keyframes guideYellowPulse {
+/* ---------- Catchy App Theme Aqua-Teal Glowing Guided Booking Border ---------- */
+@keyframes guideThemePulse {
   0%, 100% {
     box-shadow:
-      0 0 0 2px rgba(250, 204, 21, 0.92),
-      0 0 12px 2px rgba(251, 191, 36, 0.5),
-      0 0 24px 4px rgba(245, 158, 11, 0.24),
+      0 0 0 2px rgba(20, 198, 190, 0.92),
+      0 0 12px 2px rgba(18, 181, 175, 0.48),
+      0 0 24px 4px rgba(10, 141, 150, 0.24),
       inset 0 1px 0 rgba(255, 255, 255, 0.92);
   }
   50% {
     box-shadow:
-      0 0 0 2.5px rgba(253, 224, 71, 1),
-      0 0 18px 4px rgba(250, 204, 21, 0.72),
-      0 0 34px 8px rgba(245, 158, 11, 0.36),
-      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      0 0 0 2.5px rgba(45, 224, 206, 1),
+      0 0 18px 4px rgba(28, 199, 185, 0.68),
+      0 0 34px 8px rgba(10, 141, 150, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.96);
   }
 }
 
-.guide-glow-yellow,
-.guide-glow-yellow:focus,
-.guide-glow-yellow:focus-within {
-  border-color: #facc15 !important;
-  background: linear-gradient(180deg, #fffdf5 0%, #fffaf0 100%);
-  animation: guideYellowPulse 2s ease-in-out infinite;
+.guide-glow-theme,
+.guide-glow-theme:focus,
+.guide-glow-theme:focus-within {
+  border-color: #14c6be !important;
+  background: linear-gradient(180deg, #f4fffe 0%, #e7faf8 100%);
+  animation: guideThemePulse 2s ease-in-out infinite;
 }
 
-.guide-glow-yellow .input-icon-well {
-  border-right-color: rgba(250, 204, 21, 0.65);
-  background: linear-gradient(180deg, #fffef8 0%, #fef5d4 100%);
+.guide-glow-theme .input-icon-well {
+  border-right-color: rgba(20, 198, 190, 0.55);
+  background: linear-gradient(180deg, #f5fffe 0%, #dcf7f5 100%);
 }
 
-.dark .guide-glow-yellow,
-.dark .guide-glow-yellow:focus,
-.dark .guide-glow-yellow:focus-within {
-  border-color: #facc15 !important;
-  background: linear-gradient(180deg, #1b1e16 0%, #161c17 100%);
-  animation: guideYellowPulse 2s ease-in-out infinite;
+.dark .guide-glow-theme,
+.dark .guide-glow-theme:focus,
+.dark .guide-glow-theme:focus-within {
+  border-color: #3ce0d6 !important;
+  background: linear-gradient(180deg, #122c31 0%, #0e2226 100%);
+  animation: guideThemePulse 2s ease-in-out infinite;
 }
 
-.dark .guide-glow-yellow .input-icon-well {
-  border-right-color: rgba(250, 204, 21, 0.45);
-  background: linear-gradient(180deg, #2b2918 0%, #1f2217 100%);
+.dark .guide-glow-theme .input-icon-well {
+  border-right-color: rgba(60, 224, 214, 0.45);
+  background: linear-gradient(180deg, #173b40 0%, #102a2e 100%);
 }
 
 .guide-glow-btn {
-  animation: guideYellowPulse 2s ease-in-out infinite;
+  animation: guideThemePulse 2s ease-in-out infinite;
 }
 
 @media print {
@@ -491,12 +491,12 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-  .guide-glow-yellow,
-  .guide-glow-yellow:focus,
-  .guide-glow-yellow:focus-within,
+  .guide-glow-theme,
+  .guide-glow-theme:focus,
+  .guide-glow-theme:focus-within,
   .guide-glow-btn {
     box-shadow:
-      0 0 0 2px rgba(250, 204, 21, 0.92),
-      0 0 14px 2px rgba(251, 191, 36, 0.52);
+      0 0 0 2px rgba(20, 198, 190, 0.92),
+      0 0 14px 2px rgba(18, 181, 175, 0.52);
   }
 }

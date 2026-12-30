@@ -174,6 +174,10 @@ export const BookView: React.FC<BookViewProps> = ({
   const [age, setAge] = useState('');
   const [gender, setGender] = useState('Female');
   const [reason, setReason] = useState('');
+  const [genderTouched, setGenderTouched] = useState(false);
+  const [dateTouched, setDateTouched] = useState(false);
+  const [sessionTouched, setSessionTouched] = useState(false);
+  const [payTouched, setPayTouched] = useState(false);
   const [pastRecords, setPastRecords] = useState<Array<ConsultationRecord & { ownerUid?: string }>>([]);
   const [pastTokens, setPastTokens] = useState<Array<TokenBooking & { ownerUid?: string }>>([]);
   const [checkingPastVisits, setCheckingPastVisits] = useState(false);
@@ -196,6 +200,11 @@ export const BookView: React.FC<BookViewProps> = ({
       setPhone(registeredMobile);
     }
   }, [registeredMobile, phone]);
+
+  useEffect(() => {
+    setSessionTouched(false);
+    setPayTouched(false);
+  }, [clinic?.id]);
 
   // Load past consultation records and completed tokens for verified registered mobile
   useEffect(() => {
@@ -347,14 +356,23 @@ export const BookView: React.FC<BookViewProps> = ({
     weekday: 'long',
   });
 
+  const effectiveVisitType: 'new' | 'repeat' =
+    clinic && repeatDays > 0 && Boolean(eligibleRepeat) ? 'repeat' : 'new';
+  const effectiveFee = clinic ? (effectiveVisitType === 'repeat' ? repeatFee : clinic.fee) : 0;
+
+  const hasDoctorUpi = Boolean(clinic && isValidUpiId(clinic.upiId || ''));
+  const needsPayChoice = Boolean(clinic && effectiveFee > 0 && hasDoctorUpi);
+
   const isAgeValid = age.trim() !== '' && Number(age) >= 0 && Number(age) <= 120;
   const activeGuideStep:
     | 'clinic'
     | 'name'
     | 'phone'
     | 'age'
+    | 'gender'
     | 'date'
     | 'session'
+    | 'pay'
     | 'submit' = !clinic
     ? 'clinic'
     : !name.trim()
@@ -363,17 +381,15 @@ export const BookView: React.FC<BookViewProps> = ({
         ? 'phone'
         : !isAgeValid
           ? 'age'
-          : selectedDateClosed
-            ? 'date'
-            : selectedLeft <= 0
-              ? 'session'
-              : 'submit';
-
-  const effectiveVisitType: 'new' | 'repeat' =
-    clinic && repeatDays > 0 && Boolean(eligibleRepeat) ? 'repeat' : 'new';
-  const effectiveFee = clinic ? (effectiveVisitType === 'repeat' ? repeatFee : clinic.fee) : 0;
-
-  const hasDoctorUpi = Boolean(clinic && isValidUpiId(clinic.upiId || ''));
+          : !genderTouched
+            ? 'gender'
+            : !dateTouched || selectedDateClosed
+              ? 'date'
+              : !sessionTouched || selectedLeft <= 0
+                ? 'session'
+                : needsPayChoice && !payTouched
+                  ? 'pay'
+                  : 'submit';
 
   const bookToken = async (
     signedInUser: User,
@@ -428,6 +444,10 @@ export const BookView: React.FC<BookViewProps> = ({
       setPhone(isMobileAuthEmail(signedInUser.email) ? authEmailToDisplay(signedInUser.email) : '');
       setAge('');
       setReason('');
+      setGenderTouched(false);
+      setDateTouched(false);
+      setSessionTouched(false);
+      setPayTouched(false);
       const shownNo = createdToken.displayNo ?? createdToken.no;
       onToast(
         isFree
@@ -579,7 +599,7 @@ export const BookView: React.FC<BookViewProps> = ({
 
               <div
                 className={`input-3d relative flex items-center overflow-hidden rounded-full ${
-                  activeGuideStep === 'clinic' ? 'guide-glow-yellow' : ''
+                  activeGuideStep === 'clinic' ? 'guide-glow-theme' : ''
                 }`}
               >
                 <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
@@ -892,7 +912,7 @@ export const BookView: React.FC<BookViewProps> = ({
                 </label>
                 <div
                   className={`input-3d flex items-center overflow-hidden rounded-full ${
-                    activeGuideStep === 'name' ? 'guide-glow-yellow' : ''
+                    activeGuideStep === 'name' ? 'guide-glow-theme' : ''
                   }`}
                 >
                   <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
@@ -926,7 +946,7 @@ export const BookView: React.FC<BookViewProps> = ({
                 </label>
                 <div
                   className={`input-3d flex items-center overflow-hidden rounded-full ${
-                    activeGuideStep === 'phone' ? 'guide-glow-yellow' : ''
+                    activeGuideStep === 'phone' ? 'guide-glow-theme' : ''
                   }`}
                 >
                   <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
@@ -958,7 +978,7 @@ export const BookView: React.FC<BookViewProps> = ({
                 </label>
                 <div
                   className={`input-3d flex items-center overflow-hidden rounded-full ${
-                    activeGuideStep === 'age' ? 'guide-glow-yellow' : ''
+                    activeGuideStep === 'age' ? 'guide-glow-theme' : ''
                   }`}
                 >
                   <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
@@ -999,7 +1019,11 @@ export const BookView: React.FC<BookViewProps> = ({
                     if (e.key === 'Escape') setGenderDropdownOpen(false);
                   }}
                   className={`flex w-full items-center overflow-hidden rounded-full pr-3 text-left ${
-                    genderDropdownOpen ? 'tile-3d-active' : 'tile-3d'
+                    activeGuideStep === 'gender'
+                      ? 'tile-3d guide-glow-theme'
+                      : genderDropdownOpen
+                        ? 'tile-3d-active'
+                        : 'tile-3d'
                   }`}
                 >
                   <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
@@ -1033,6 +1057,7 @@ export const BookView: React.FC<BookViewProps> = ({
                           aria-selected={isSelected}
                           onClick={() => {
                             setGender(opt);
+                            setGenderTouched(true);
                             setGenderDropdownOpen(false);
                           }}
                           className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-bold transition-all ${
@@ -1087,7 +1112,7 @@ export const BookView: React.FC<BookViewProps> = ({
                   }}
                   className={`flex w-full items-center overflow-hidden rounded-full pr-3 text-left ${
                     activeGuideStep === 'date'
-                      ? 'tile-3d guide-glow-yellow'
+                      ? 'tile-3d guide-glow-theme'
                       : dateDropdownOpen
                         ? 'tile-3d-active'
                         : 'tile-3d'
@@ -1133,6 +1158,7 @@ export const BookView: React.FC<BookViewProps> = ({
                           aria-selected={isSelected}
                           onClick={() => {
                             setDate(d);
+                            setDateTouched(true);
                             setDateDropdownOpen(false);
                           }}
                           className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left transition-all ${
@@ -1209,7 +1235,7 @@ export const BookView: React.FC<BookViewProps> = ({
               <div
                 className={`grid grid-cols-1 gap-3 rounded-2xl transition-all ${
                   hasAfternoonSession ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
-                } ${activeGuideStep === 'session' ? 'guide-glow-yellow p-1.5' : ''}`}
+                } ${activeGuideStep === 'session' ? 'guide-glow-theme p-1.5' : ''}`}
               >
                 {(
                   (hasAfternoonSession
@@ -1230,7 +1256,10 @@ export const BookView: React.FC<BookViewProps> = ({
                       key={k}
                       type="button"
                       disabled={full}
-                      onClick={() => setSession(k)}
+                      onClick={() => {
+                        setSession(k);
+                        setSessionTouched(true);
+                      }}
                       className={`rounded-2xl px-3.5 py-3 text-left ${
                         active ? 'tile-3d-active' : 'tile-3d'
                       } ${full ? 'cursor-not-allowed opacity-55' : ''}`}
@@ -1308,10 +1337,17 @@ export const BookView: React.FC<BookViewProps> = ({
                   <QrCode className="h-4 w-4 text-[#0b5678] dark:text-[#5ccbc6]" />
                   <span>Payment Method</span>
                 </span>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div
+                  className={`grid grid-cols-1 gap-2.5 rounded-2xl transition-all sm:grid-cols-2 ${
+                    activeGuideStep === 'pay' ? 'guide-glow-theme p-1.5' : ''
+                  }`}
+                >
                   <button
                     type="button"
-                    onClick={() => setPayChoice('upi')}
+                    onClick={() => {
+                      setPayChoice('upi');
+                      setPayTouched(true);
+                    }}
                     className={`rounded-2xl px-3.5 py-3 text-left ${
                       payChoice === 'upi' ? 'tile-3d-active' : 'tile-3d'
                     }`}
@@ -1343,7 +1379,10 @@ export const BookView: React.FC<BookViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setPayChoice('counter')}
+                    onClick={() => {
+                      setPayChoice('counter');
+                      setPayTouched(true);
+                    }}
                     className={`rounded-2xl px-3.5 py-3 text-left ${
                       payChoice === 'counter' ? 'tile-3d-active' : 'tile-3d'
                     }`}
