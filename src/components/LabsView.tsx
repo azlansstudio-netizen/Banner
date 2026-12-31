@@ -4,6 +4,8 @@ import {
   ClipboardList,
   Clock,
   Edit3,
+  Eye,
+  EyeOff,
   FileText,
   FlaskConical,
   Link2,
@@ -39,7 +41,9 @@ import {
   authEmailToDisplay,
   db as firestoreDb,
   handleFirestoreError,
+  isFourDigitPin,
   OperationType,
+  provisionStaffAuthAccount,
   resolveAccountIdentifier,
 } from '../lib/firebase';
 import {
@@ -215,6 +219,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
     services: 'Blood Test, CBC, Thyroid, Diabetes / Sugar, Lipid Profile, Urine Test',
     ownerName: '',
     ownerMobile: '',
+    ownerPin: '',
     tiedClinicIds: [] as string[],
     plan: 'd30' as LabPlanKey,
     planName: LAB_PLANS.d30.name,
@@ -223,6 +228,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
     tenureUnit: LAB_PLANS.d30.tenureUnit as TenureUnit,
     method: 'UPI',
   });
+  const [showOwnerPin, setShowOwnerPin] = useState(false);
   const [selectedAdminLabId, setSelectedAdminLabId] = useState<string | null>(null);
   const [adminLabStaff, setAdminLabStaff] = useState<LabStaffMember[]>([]);
   const [labSubs, setLabSubs] = useState<LabSubscriptionPayment[]>([]);
@@ -231,8 +237,10 @@ export const LabsView: React.FC<LabsViewProps> = ({
   const [staffForm, setStaffForm] = useState({
     name: '',
     mobile: '',
+    pin: '',
     role: 'lab_tech' as LabRole,
   });
+  const [showStaffPin, setShowStaffPin] = useState(false);
   const [tieUpDraft, setTieUpDraft] = useState<string[]>([]);
   const [deleteLabTarget, setDeleteLabTarget] = useState<Lab | null>(null);
 
@@ -619,6 +627,17 @@ export const LabsView: React.FC<LabsViewProps> = ({
           setAdminBusy(false);
           return onToast('Enter a valid 10-digit lab manager mobile number');
         }
+        if (resolved && !isFourDigitPin(labForm.ownerPin)) {
+          setAdminBusy(false);
+          return onToast('Enter a 4-digit login PIN for the lab manager');
+        }
+        if (resolved) {
+          await provisionStaffAuthAccount(
+            resolved.authEmail,
+            labForm.ownerPin,
+            labForm.ownerName.trim() || 'Lab Manager'
+          );
+        }
         await createLabInCloud({
           name: labForm.name,
           city: labForm.city,
@@ -635,10 +654,15 @@ export const LabsView: React.FC<LabsViewProps> = ({
           tenureUnit: labForm.tenureUnit,
           method: labForm.method,
         });
-        onToast('Lab created with active subscription');
+        onToast(
+          resolved
+            ? 'Lab created — manager can sign in with mobile & 4-digit PIN'
+            : 'Lab created with active subscription'
+        );
       }
       setLabFormOpen(false);
       setEditingLabId(null);
+      setShowOwnerPin(false);
       setLabForm({
         name: '',
         city: '',
@@ -648,6 +672,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
         services: 'Blood Test, CBC, Thyroid, Diabetes / Sugar, Lipid Profile, Urine Test',
         ownerName: '',
         ownerMobile: '',
+        ownerPin: '',
         tiedClinicIds: [],
         plan: 'd30',
         planName: LAB_PLANS.d30.name,
@@ -669,16 +694,25 @@ export const LabsView: React.FC<LabsViewProps> = ({
     if (!staffForm.name.trim()) return onToast('Enter staff name');
     const resolved = resolveAccountIdentifier(staffForm.mobile);
     if (!resolved) return onToast('Enter a valid 10-digit mobile number');
+    if (!isFourDigitPin(staffForm.pin)) {
+      return onToast('Enter a 4-digit login PIN for lab staff');
+    }
 
     try {
+      await provisionStaffAuthAccount(
+        resolved.authEmail,
+        staffForm.pin,
+        staffForm.name.trim()
+      );
       await addLabStaffMemberCloud(
         selectedAdminLab,
         staffForm.name,
         resolved.authEmail,
         staffForm.role
       );
-      setStaffForm({ name: '', mobile: '', role: 'lab_tech' });
-      onToast('Lab staff added');
+      setStaffForm({ name: '', mobile: '', pin: '', role: 'lab_tech' });
+      setShowStaffPin(false);
+      onToast('Lab staff added — login enabled with mobile & 4-digit PIN');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not add lab staff');
     }
@@ -806,6 +840,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
                   services: 'Blood Test, CBC, Thyroid, Diabetes / Sugar, Lipid Profile, Urine Test',
                   ownerName: '',
                   ownerMobile: '',
+                  ownerPin: '',
                   tiedClinicIds: [],
                   plan: 'd30',
                   planName: LAB_PLANS.d30.name,
@@ -814,6 +849,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
                   tenureUnit: LAB_PLANS.d30.tenureUnit,
                   method: 'UPI',
                 });
+                setShowOwnerPin(false);
                 setLabFormOpen((v) => !v);
               }}
               className="btn-3d-teal inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold"
@@ -895,6 +931,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
                             services: lab.services,
                             ownerName: '',
                             ownerMobile: '',
+                            ownerPin: '',
                             tiedClinicIds: [...lab.tiedClinicIds],
                             plan: 'd30',
                             planName: LAB_PLANS.d30.name,
@@ -903,6 +940,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
                             tenureUnit: LAB_PLANS.d30.tenureUnit,
                             method: 'UPI',
                           });
+                          setShowOwnerPin(false);
                           setLabFormOpen(true);
                         }}
                         className="btn-3d-surface rounded-lg px-2.5 py-1 text-xs font-semibold text-[#395254] dark:text-[#b6cbcd]"
@@ -1049,6 +1087,35 @@ export const LabsView: React.FC<LabsViewProps> = ({
                         }
                         className="input-3d w-full rounded-xl px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:text-[#e6f1f1]"
                       />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                        Lab Manager 4-digit login PIN {labForm.ownerMobile.trim() ? '*' : '(required with mobile)'}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showOwnerPin ? 'text' : 'password'}
+                          inputMode="numeric"
+                          maxLength={4}
+                          placeholder="4-digit PIN (e.g. 1234)"
+                          value={labForm.ownerPin}
+                          onChange={(e) =>
+                            setLabForm((p) => ({
+                              ...p,
+                              ownerPin: e.target.value.replace(/\D/g, '').slice(0, 4),
+                            }))
+                          }
+                          className="input-3d w-full rounded-xl px-3 py-2 pr-10 font-mono text-sm tracking-widest tabular-nums text-[#12292b] dark:text-[#e6f1f1]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowOwnerPin((v) => !v)}
+                          aria-label={showOwnerPin ? 'Hide PIN' : 'Show PIN'}
+                          className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#566d6f] hover:text-[#0f7b7b] dark:text-[#8ea8aa] dark:hover:text-[#5ccbc6]"
+                        >
+                          {showOwnerPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
                     </div>
                   </>
                 )}
@@ -1263,7 +1330,7 @@ export const LabsView: React.FC<LabsViewProps> = ({
                 </h3>
               </div>
 
-              <form onSubmit={handleAddAdminLabStaff} className="grid gap-2.5 sm:grid-cols-3">
+              <form onSubmit={handleAddAdminLabStaff} className="grid gap-2.5 sm:grid-cols-2">
                 <input
                   type="text"
                   placeholder={t('fullName')}
@@ -1284,6 +1351,30 @@ export const LabsView: React.FC<LabsViewProps> = ({
                   }
                   className="input-3d rounded-xl px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:text-[#e6f1f1]"
                 />
+                <div className="relative">
+                  <input
+                    type={showStaffPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="4-digit login PIN *"
+                    value={staffForm.pin}
+                    onChange={(e) =>
+                      setStaffForm((p) => ({
+                        ...p,
+                        pin: e.target.value.replace(/\D/g, '').slice(0, 4),
+                      }))
+                    }
+                    className="input-3d w-full rounded-xl px-3 py-2 pr-10 font-mono text-sm tracking-widest tabular-nums text-[#12292b] dark:text-[#e6f1f1]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowStaffPin((v) => !v)}
+                    aria-label={showStaffPin ? 'Hide PIN' : 'Show PIN'}
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#566d6f] hover:text-[#0f7b7b] dark:text-[#8ea8aa] dark:hover:text-[#5ccbc6]"
+                  >
+                    {showStaffPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 <select
                   value={staffForm.role}
                   onChange={(e) => setStaffForm((p) => ({ ...p, role: e.target.value as LabRole }))}
@@ -1292,12 +1383,17 @@ export const LabsView: React.FC<LabsViewProps> = ({
                   <option value="lab_tech">{t('roleTech')}</option>
                   <option value="lab_manager">{t('roleManager')}</option>
                 </select>
-                <button
-                  type="submit"
-                  className="btn-3d-teal rounded-xl px-4 py-2 text-xs font-semibold sm:col-span-3 sm:w-fit"
-                >
-                  {t('addLabStaff')}
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="btn-3d-teal rounded-xl px-4 py-2 text-xs font-semibold"
+                  >
+                    {t('addLabStaff')}
+                  </button>
+                  <span className="text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                    Lab staff sign in using mobile number &amp; 4-digit PIN.
+                  </span>
+                </div>
               </form>
 
               <div className="mt-4 divide-y divide-[#e5efef] dark:divide-[#1e3133]">

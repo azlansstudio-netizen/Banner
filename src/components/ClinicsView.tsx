@@ -4,6 +4,7 @@ import { User } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import {
   ClinicDatabase,
+  ClinicDoctor,
   DEFAULT_WORKING_DAYS,
   PLANS,
   PlanKey,
@@ -21,6 +22,8 @@ import {
   inr,
   isClinicActive,
   normalizeWorkingDays,
+  sanitizeClinicDoctors,
+  uid,
 } from '../lib/storage';
 import {
   authEmailToDisplay,
@@ -110,6 +113,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
     doctorEmail: '',
     doctorImage: '',
     doctorImageInfo: '',
+    extraDoctors: [] as ClinicDoctor[],
     repeatDays: '7',
     repeatFee: '0',
     upiId: '',
@@ -322,6 +326,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
         workingDays: normalizeWorkingDays(kForm.workingDays),
         doctorEmail: resolvedDoctor.authEmail,
         doctorImage: kForm.doctorImage,
+        doctors: sanitizeClinicDoctors(kForm.extraDoctors),
         repeatDays: Math.max(0, Math.min(365, Math.round(Number(kForm.repeatDays) || 0))),
         repeatFee: Math.max(0, Math.min(100000, Math.round(Number(kForm.repeatFee) || 0))),
         upiId: cleanUpi,
@@ -348,6 +353,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
         doctorEmail: '',
         doctorImage: '',
         doctorImageInfo: '',
+        extraDoctors: [],
         repeatDays: '7',
         repeatFee: '0',
         upiId: '',
@@ -796,6 +802,94 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                       );
                     })}
                   </div>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#dbe6e6] bg-[#f7fbfb] p-4 dark:border-[#24393b] dark:bg-[#0e1718]">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                        Additional doctors in this clinic (optional)
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                        Add extra doctors who share this clinic. Each doctor gets their own separate token queue.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setKForm((p) =>
+                          p.extraDoctors.length >= 19
+                            ? p
+                            : {
+                                ...p,
+                                extraDoctors: [
+                                  ...p.extraDoctors,
+                                  { id: `d${uid().toLowerCase()}`, name: '', spec: '' },
+                                ],
+                              }
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#0f7b7b] px-3 py-1.5 text-xs font-semibold text-[#0f7b7b] hover:bg-[#e6f4f3] dark:border-[#3cb6b0] dark:text-[#5ccbc6] dark:hover:bg-[#173638]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add doctor
+                    </button>
+                  </div>
+                  {kForm.extraDoctors.length === 0 ? (
+                    <p className="text-xs text-[#566d6f] dark:text-[#8ea8aa]">
+                      Optional — leave empty for a single-doctor clinic.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {kForm.extraDoctors.map((docItem, idx) => (
+                        <div
+                          key={docItem.id}
+                          className="grid items-center gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                        >
+                          <input
+                            type="text"
+                            placeholder={`Doctor ${idx + 2} name`}
+                            value={docItem.name}
+                            onChange={(e) =>
+                              setKForm((p) => ({
+                                ...p,
+                                extraDoctors: p.extraDoctors.map((x) =>
+                                  x.id === docItem.id ? { ...x, name: e.target.value } : x
+                                ),
+                              }))
+                            }
+                            className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Speciality"
+                            value={docItem.spec}
+                            onChange={(e) =>
+                              setKForm((p) => ({
+                                ...p,
+                                extraDoctors: p.extraDoctors.map((x) =>
+                                  x.id === docItem.id ? { ...x, spec: e.target.value } : x
+                                ),
+                              }))
+                            }
+                            className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setKForm((p) => ({
+                                ...p,
+                                extraDoctors: p.extraDoctors.filter((x) => x.id !== docItem.id),
+                              }))
+                            }
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#c0392b]/50 text-[#c0392b] hover:bg-[#c0392b]/10 dark:text-[#ef7a6f]"
+                            aria-label={`Remove doctor ${idx + 2}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">

@@ -1,6 +1,7 @@
 import {
   Clinic,
   ClinicDatabase,
+  ClinicDoctor,
   ClinicHoliday,
   ConsultationRecord,
   DEFAULT_WORKING_DAYS,
@@ -474,5 +475,76 @@ export function formatTime12Hour(raw?: string | null): string {
       return `${hour12}:${mStr} ${period}`;
     }
   );
+}
+
+export function sanitizeDoctorId(raw?: string | null): string {
+  return String(raw || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .slice(0, 40);
+}
+
+/**
+ * Canonical slot/queue key for a doctor inside a clinic.
+ * Primary/legacy doctor maps to '' so existing slot IDs stay `${date}_${session}`.
+ */
+export function normalizeDoctorKey(raw?: string | null): string {
+  const clean = sanitizeDoctorId(raw);
+  return !clean || clean === 'primary' ? '' : clean;
+}
+
+export function sanitizeClinicDoctors(
+  doctors?: ClinicDoctor[] | null
+): ClinicDoctor[] {
+  if (!Array.isArray(doctors)) return [];
+  const seen = new Set<string>();
+  const out: ClinicDoctor[] = [];
+  for (const d of doctors) {
+    if (!d || typeof d !== 'object') continue;
+    const name = String(d.name || '').trim().slice(0, 120);
+    if (!name) continue;
+    const rawId = sanitizeDoctorId(d.id) || `d${uid().toLowerCase()}`;
+    if (seen.has(rawId)) continue;
+    seen.add(rawId);
+    const entry: ClinicDoctor = {
+      id: rawId,
+      name,
+      spec: String(d.spec || '').trim().slice(0, 160),
+    };
+    const img = String(d.doctorImage || '').trim();
+    if (img && img.length <= 320000) {
+      entry.doctorImage = img;
+    }
+    out.push(entry);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export function getClinicDoctors(clinic?: Clinic | null): ClinicDoctor[] {
+  if (!clinic) return [];
+  const primary: ClinicDoctor = {
+    id: 'primary',
+    name: String(clinic.doctor || '').trim() || 'Doctor',
+    spec: String(clinic.spec || '').trim(),
+    doctorImage: clinic.doctorImage || '',
+  };
+  const extras = sanitizeClinicDoctors(clinic.doctors).filter(
+    (d) => d.id !== 'primary' && d.name.trim()
+  );
+  if (extras.length === 0) {
+    return [primary];
+  }
+  return [primary, ...extras];
+}
+
+export function clinicSlotKey(
+  clinicId: string,
+  date: string,
+  session: SessionKey,
+  doctorId?: string | null
+): string {
+  const dk = normalizeDoctorKey(doctorId);
+  return dk ? `${clinicId}|${date}|${session}|${dk}` : `${clinicId}|${date}|${session}`;
 }
 

@@ -19,7 +19,15 @@ import {
   tabsForRole,
   TokenBooking,
 } from '../types';
-import { clinicLabel, daysLeft, fmtDate, isClinicActive, isLabActive, today } from '../lib/storage';
+import {
+  clinicLabel,
+  clinicSlotKey,
+  daysLeft,
+  fmtDate,
+  isClinicActive,
+  isLabActive,
+  today,
+} from '../lib/storage';
 import {
   authEmailToDisplay,
   db as firestoreDb,
@@ -563,6 +571,8 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
               const created = await bookTokenTransaction({
                 clinicId: activeClinic.id,
                 ownerUid: user.uid,
+                doctorId: token.doctorId,
+                doctorName: token.doctorName || activeClinic.doctor,
                 name: token.name,
                 phone: token.phone,
                 age: Number(token.age),
@@ -603,7 +613,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
                 ? token.no
                 : computeEffectiveTokenNo(
                     token.no,
-                    cancelledMap[`${token.clinic}|${token.date}|${token.session}`]
+                    cancelledMap[clinicSlotKey(token.clinic, token.date, token.session, token.doctorId)]
                   );
               await updateTokenStatusCloud(
                 token.id,
@@ -614,6 +624,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
                   session: token.session,
                   no: token.no,
                   emergency: Boolean(token.emergency),
+                  doctorId: token.doctorId,
                 },
                 token.pay === 'paid' && token.fee > 0
               );
@@ -635,7 +646,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
                 ? token.no
                 : computeEffectiveTokenNo(
                     token.no,
-                    cancelledMap[`${token.clinic}|${token.date}|${token.session}`]
+                    cancelledMap[clinicSlotKey(token.clinic, token.date, token.session, token.doctorId)]
                   );
               await updateTokenStatusCloud(token.id, 'done', {
                 clinicId: token.clinic,
@@ -643,6 +654,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
                 session: token.session,
                 no: token.no,
                 emergency: Boolean(token.emergency),
+                doctorId: token.doctorId,
               });
               onToast(
                 token.emergency
@@ -662,6 +674,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
                 session: token.session,
                 no: token.no,
                 emergency: Boolean(token.emergency),
+                doctorId: token.doctorId,
               });
               setRecordDraft(draft);
             } catch (err) {
@@ -805,6 +818,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
                       date: matchingToken.date,
                       session: matchingToken.session,
                       no: matchingToken.no,
+                      doctorId: matchingToken.doctorId,
                     }
                   : undefined;
               try {
@@ -836,6 +850,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
                       date: matchingToken.date,
                       session: matchingToken.session,
                       no: matchingToken.no,
+                      doctorId: matchingToken.doctorId,
                     }
                   : undefined;
               try {

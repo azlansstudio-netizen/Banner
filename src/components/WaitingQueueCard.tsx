@@ -234,7 +234,7 @@ export const WaitingQueueCard: React.FC<WaitingQueueCardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d6eceb] bg-white/95 p-3 shadow-[0_6px_18px_rgba(9,102,107,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] dark:border-[#244346] dark:bg-[#112224] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] sm:px-4 sm:py-3.5">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <DoctorAvatar
-              name={clinic.doctor}
+              name={token.doctorName || clinic.doctor}
               image={clinic.doctorImage}
               sizeClass="h-12 w-12 sm:h-14 sm:w-14 ring-2 ring-[#11b5b3]/35 shadow-sm"
             />
@@ -246,9 +246,9 @@ export const WaitingQueueCard: React.FC<WaitingQueueCardProps> = ({
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0b8b94] dark:text-[#5ccbc6]" />
                 <span className="truncate">{locationLine}</span>
               </div>
-              {clinic.doctor && (
+              {(token.doctorName || clinic.doctor) && (
                 <div className="mt-0.5 truncate text-[11px] font-semibold text-[#0a6b72] dark:text-[#68dcd5]">
-                  {clinic.doctor}
+                  {token.doctorName || clinic.doctor}
                 </div>
               )}
             </div>

@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import {
   Clinic,
+  ClinicDoctor,
   ClinicHoliday,
   ClinicLabTest,
   ConsultationRecord,
@@ -43,7 +44,18 @@ import {
   TenureUnit,
   TokenBooking,
 } from '../types';
-import { addDays, addMonths, formatTime12Hour, isDateOnWorkingDay, normalizeWorkingDays, today, uid } from './storage';
+import {
+  addDays,
+  addMonths,
+  clinicSlotKey,
+  formatTime12Hour,
+  isDateOnWorkingDay,
+  normalizeDoctorKey,
+  normalizeWorkingDays,
+  sanitizeClinicDoctors,
+  today,
+  uid,
+} from './storage';
 import {
   auth,
   db,
@@ -74,8 +86,9 @@ export function tsToMs(val: unknown): number {
   return Date.now();
 }
 
-export function slotDocId(date: string, session: SessionKey): string {
-  return `${date}_${session}`;
+export function slotDocId(date: string, session: SessionKey, doctorId?: string): string {
+  const dk = normalizeDoctorKey(doctorId);
+  return dk ? `${date}_${session}_${dk}` : `${date}_${session}`;
 }
 
 export function mapClinicDoc(id: string, data: Record<string, unknown>): CloudClinic {
@@ -103,6 +116,9 @@ export function mapClinicDoc(id: string, data: Record<string, unknown>): CloudCl
     ownerEmail: String(data.ownerEmail || ''),
     staffRoles: (data.staffRoles as Record<string, StaffRole>) || {},
     doctorImage: String(data.doctorImage || ''),
+    doctors: Array.isArray(data.doctors)
+      ? sanitizeClinicDoctors(data.doctors as ClinicDoctor[])
+      : [],
     holidays: Array.isArray(data.holidays)
       ? data.holidays
           .filter((h): h is Record<string, unknown> => Boolean(h && typeof h === 'object'))
@@ -127,6 +143,8 @@ export function mapTokenDoc(id: string, data: Record<string, unknown>): TokenBoo
     id,
     clinic: String(data.clinicId || ''),
     ownerUid: String(data.ownerUid || ''),
+    doctorId: normalizeDoctorKey(String(data.doctorId || '')),
+    doctorName: String(data.doctorName || ''),
     name: String(data.name || ''),
     phone: String(data.phone || ''),
     age: Number(data.age || 0),
@@ -330,6 +348,7 @@ export async function createClinicInCloud(input: {
   workingDays?: number[];
   doctorEmail: string;
   doctorImage?: string;
+  doctors?: ClinicDoctor[];
   repeatDays?: number;
   repeatFee?: number;
   upiId?: string;
@@ -376,6 +395,9 @@ export async function createClinicInCloud(input: {
       staffRoles: emailLower ? { [emailLower]: 'doctor' } : {},
       upiId: cleanUpi,
       doctorImage: input.doctorImage || '',
+      ...(sanitizeClinicDoctors(input.doctors).length > 0
+        ? { doctors: sanitizeClinicDoctors(input.doctors) }
+        : {}),
       repeatDays: Math.max(0, Math.min(365, Math.round(input.repeatDays ?? 7))),
       repeatFee: Math.max(0, Math.min(100000, Math.round(input.repeatFee ?? 0))),
       createdAt: serverTimestamp(),
@@ -512,6 +534,7 @@ export async function updateClinicSettings(
     workingDays?: number[];
     upiId?: string;
     doctorImage?: string;
+    doctors?: ClinicDoctor[];
     repeatDays?: number;
     repeatFee?: number;
   }
@@ -522,6 +545,9 @@ export async function updateClinicSettings(
   }
   if (Array.isArray(patch.workingDays)) {
     payload.workingDays = normalizeWorkingDays(patch.workingDays);
+  }
+  if (Array.isArray(patch.doctors)) {
+    payload.doctors = sanitizeClinicDoctors(patch.doctors);
   }
   if (typeof patch.upiId === 'string') {
     const cleanUpi = patch.upiId.replace(/\s+/g, '').trim().toLowerCase().slice(0, 100);
@@ -876,6 +902,8 @@ export function findEligibleRepeatVisit(params: {
 export async function bookTokenTransaction(params: {
   clinicId: string;
   ownerUid: string;
+  doctorId?: string;
+  doctorName?: string;
   name: string;
   phone: string;
   age: number;
@@ -899,7 +927,9 @@ export async function bookTokenTransaction(params: {
   insertAfterNo?: number;
 }): Promise<TokenBooking> {
   const tokenId = 't' + uid() + Date.now().toString(36).slice(-4).toUpperCase();
-  const sId = slotDocId(params.date, params.session);
+  const doctorKey = normalizeDoctorKey(params.doctorId);
+  const cleanDoctorName = (params.doctorName || '').trim().slice(0, 120);
+  const sId = slotDocId(params.date, params.session, doctorKey);
   const clinicRef = doc(db, 'clinics', params.clinicId);
   const slotRef = doc(db, 'clinics', params.clinicId, 'slots', sId);
   const tokenRef = doc(db, 'tokens', tokenId);
@@ -1002,6 +1032,7 @@ export async function bookTokenTransaction(params: {
           clinicId: params.clinicId,
           date: params.date,
           session: params.session,
+          ...(doctorKey ? { doctorId: doctorKey } : {}),
           bookedCount: 1,
           nextNo: 2,
           currentNo: 0,
@@ -1034,6 +1065,8 @@ export async function bookTokenTransaction(params: {
       transaction.set(tokenRef, {
         clinicId: params.clinicId,
         ownerUid: params.ownerUid,
+        ...(doctorKey ? { doctorId: doctorKey } : {}),
+        ...(cleanDoctorName ? { doctorName: cleanDoctorName } : {}),
         name: params.name.trim().slice(0, 120),
         phone: params.phone.trim(),
         age: Math.max(0, Math.min(120, Math.round(params.age))),
@@ -1082,6 +1115,8 @@ export async function bookTokenTransaction(params: {
     return {
       id: tokenId,
       clinic: params.clinicId,
+      ...(doctorKey ? { doctorId: doctorKey } : {}),
+      ...(cleanDoctorName ? { doctorName: cleanDoctorName } : {}),
       name: params.name.trim(),
       phone: params.phone.trim(),
       age: params.age,
@@ -1149,7 +1184,7 @@ export function buildCancelledNosMap(tokens: TokenBooking[]): Record<string, num
   const map: Record<string, number[]> = {};
   for (const t of tokens) {
     if (!t.emergency && t.status === 'cancelled' && t.no >= 1) {
-      const key = `${t.clinic}|${t.date}|${t.session}`;
+      const key = clinicSlotKey(t.clinic, t.date, t.session, t.doctorId);
       if (!map[key]) map[key] = [];
       if (!map[key].includes(t.no)) {
         map[key].push(t.no);
@@ -1164,7 +1199,13 @@ export async function cancelTokenTransaction(
   refundUpiId?: string
 ): Promise<void> {
   const tokenRef = doc(db, 'tokens', token.id);
-  const slotRef = doc(db, 'clinics', token.clinic, 'slots', slotDocId(token.date, token.session));
+  const slotRef = doc(
+    db,
+    'clinics',
+    token.clinic,
+    'slots',
+    slotDocId(token.date, token.session, token.doctorId)
+  );
   const cleanRefundUpi = (refundUpiId || '').replace(/\s+/g, '').trim().toLowerCase().slice(0, 100);
   if (cleanRefundUpi && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/.test(cleanRefundUpi)) {
     throw new Error('Enter a valid UPI ID (e.g. yourname@okaxis) or leave it blank.');
@@ -1225,7 +1266,14 @@ export async function cancelTokenTransaction(
 export async function updateTokenStatusCloud(
   tokenId: string,
   status: TokenBooking['status'],
-  slotMeta?: { clinicId: string; date: string; session: SessionKey; no: number; emergency?: boolean },
+  slotMeta?: {
+    clinicId: string;
+    date: string;
+    session: SessionKey;
+    no: number;
+    emergency?: boolean;
+    doctorId?: string;
+  },
   isPaidFee?: boolean
 ): Promise<void> {
   try {
@@ -1243,7 +1291,14 @@ export async function updateTokenStatusCloud(
     }
 
     const tokenRef = doc(db, 'tokens', tokenId);
-    const slotRef = doc(db, 'clinics', slotMeta.clinicId, 'slots', slotDocId(slotMeta.date, slotMeta.session));
+    const doctorKey = normalizeDoctorKey(slotMeta.doctorId);
+    const slotRef = doc(
+      db,
+      'clinics',
+      slotMeta.clinicId,
+      'slots',
+      slotDocId(slotMeta.date, slotMeta.session, doctorKey)
+    );
     await runTransaction(db, async (tx) => {
       const sSnap = await tx.get(slotRef);
       if (status === 'noshow' && isPaidFee === undefined) {
@@ -1276,6 +1331,7 @@ export async function updateTokenStatusCloud(
           clinicId: slotMeta.clinicId,
           date: slotMeta.date,
           session: slotMeta.session,
+          ...(doctorKey ? { doctorId: doctorKey } : {}),
           bookedCount: 1,
           nextNo: Math.max(2, slotMeta.no + 1),
           currentNo: nextCurrent,
@@ -1407,14 +1463,21 @@ export async function saveConsultationRecordCloud(
   record: ConsultationRecord & { ownerUid?: string },
   currentStock: StockItem[],
   deductMap: Record<string, number>,
-  slotMeta?: { clinicId: string; date: string; session: SessionKey; no: number }
+  slotMeta?: { clinicId: string; date: string; session: SessionKey; no: number; doctorId?: string }
 ): Promise<void> {
   const recId = record.id || 'r' + uid();
   try {
     await runTransaction(db, async (tx) => {
       let sSnap = null;
+      const doctorKey = slotMeta ? normalizeDoctorKey(slotMeta.doctorId) : '';
       const slotRef = slotMeta
-        ? doc(db, 'clinics', slotMeta.clinicId, 'slots', slotDocId(slotMeta.date, slotMeta.session))
+        ? doc(
+            db,
+            'clinics',
+            slotMeta.clinicId,
+            'slots',
+            slotDocId(slotMeta.date, slotMeta.session, doctorKey)
+          )
         : null;
       if (slotRef) {
         sSnap = await tx.get(slotRef);
@@ -1462,6 +1525,7 @@ export async function saveConsultationRecordCloud(
             clinicId: slotMeta.clinicId,
             date: slotMeta.date,
             session: slotMeta.session,
+            ...(doctorKey ? { doctorId: doctorKey } : {}),
             bookedCount: 1,
             nextNo: Math.max(2, slotMeta.no + 1),
             currentNo: nextCurrent,

@@ -12,6 +12,7 @@ import {
   TokenBooking,
 } from '../types';
 import {
+  clinicSlotKey,
   fmtDate,
   formatHolidayRange,
   getClinic,
@@ -266,7 +267,7 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
     const todayStr = today();
     myTokens.forEach((t) => {
       if ((t.status === 'waiting' || t.status === 'inroom') && t.date >= todayStr) {
-        keys.add(`${t.clinic}|${t.date}|${t.session}`);
+        keys.add(clinicSlotKey(t.clinic, t.date, t.session, t.doctorId));
       }
     });
     return Array.from(keys).sort().join(',');
@@ -279,8 +280,8 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
     }
     const entries = watchedSlotKeys.split(',').filter(Boolean);
     const unsubs = entries.map((composite) => {
-      const [clinicId, date, session] = composite.split('|');
-      const sId = slotDocId(date, session as SessionKey);
+      const [clinicId, date, session, doctorId] = composite.split('|');
+      const sId = slotDocId(date, session as SessionKey, doctorId);
       const slotRef = doc(firestoreDb, 'clinics', clinicId, 'slots', sId);
       return onSnapshot(
         slotRef,
@@ -321,7 +322,7 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
       if (t.date !== todayStr) continue;
       if (t.status !== 'waiting' && t.status !== 'inroom') continue;
 
-      const composite = `${t.clinic}|${t.date}|${t.session}`;
+      const composite = clinicSlotKey(t.clinic, t.date, t.session, t.doctorId);
       const progress = slotProgress[composite] || {
         currentNo: 0,
         lastDoneNo: 0,
@@ -505,7 +506,7 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
           <div className="space-y-1">
             <div className="font-bold">Clinic holiday alert for your booking</div>
             {holidayAlerts.map(({ token, clinic, holiday }) => {
-              const prog = slotProgress[`${token.clinic}|${token.date}|${token.session}`];
+              const prog = slotProgress[clinicSlotKey(token.clinic, token.date, token.session, token.doctorId)];
               const effNo = token.emergency
                 ? token.no
                 : computeEffectiveTokenNo(token.no, prog?.cancelledNos);
@@ -528,7 +529,7 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               {activeWaitingTokens.map((wt) => {
                 const wtClinic = getClinic(db, wt.clinic);
-                const prog = slotProgress[`${wt.clinic}|${wt.date}|${wt.session}`];
+                const prog = slotProgress[clinicSlotKey(wt.clinic, wt.date, wt.session, wt.doctorId)];
                 const effNo = wt.emergency
                   ? wt.no
                   : computeEffectiveTokenNo(wt.no, prog?.cancelledNos);
@@ -559,7 +560,12 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
             clinic={getClinic(db, selectedWaitingToken.clinic)}
             progress={
               slotProgress[
-                `${selectedWaitingToken.clinic}|${selectedWaitingToken.date}|${selectedWaitingToken.session}`
+                clinicSlotKey(
+                  selectedWaitingToken.clinic,
+                  selectedWaitingToken.date,
+                  selectedWaitingToken.session,
+                  selectedWaitingToken.doctorId
+                )
               ]
             }
             onViewSlip={(tok) => setViewingTicket(tok)}
@@ -615,7 +621,7 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
                 {myTokens.map((t) => {
                   const clinic = getClinic(db, t.clinic);
                   const holiday = t.status === 'waiting' ? getHolidayForDate(clinic, t.date) : null;
-                  const composite = `${t.clinic}|${t.date}|${t.session}`;
+                  const composite = clinicSlotKey(t.clinic, t.date, t.session, t.doctorId);
                   const prog = slotProgress[composite];
                   const effNo = t.emergency
                     ? t.no
@@ -654,7 +660,12 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
                         )}
                       </td>
                       <td className="py-3 pr-3 font-medium text-[#12292b] dark:text-[#e6f1f1]">
-                        {clinic.name}
+                        <div>{clinic.name}</div>
+                        {(t.doctorName || clinic.doctor) && (
+                          <div className="text-xs font-normal text-[#566d6f] dark:text-[#8ea8aa]">
+                            {t.doctorName || clinic.doctor}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 pr-3 tabular-nums">
                         <div className="text-[#12292b] dark:text-[#e6f1f1]">{fmtDate(t.date)}</div>
@@ -898,7 +909,7 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
           viewingTicket
             ? (() => {
                 const live = myTokens.find((x) => x.id === viewingTicket.id) || viewingTicket;
-                const prog = slotProgress[`${live.clinic}|${live.date}|${live.session}`];
+                const prog = slotProgress[clinicSlotKey(live.clinic, live.date, live.session, live.doctorId)];
                 const displayNo = live.emergency
                   ? live.no
                   : computeEffectiveTokenNo(live.no, prog?.cancelledNos);

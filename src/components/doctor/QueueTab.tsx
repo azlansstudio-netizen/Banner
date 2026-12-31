@@ -10,13 +10,15 @@ import {
   TokenBooking,
 } from '../../types';
 import {
+  clinicSlotKey,
   fmtDate,
   formatHolidayRange,
+  getClinicDoctors,
   getHolidayForDate,
   inr,
+  normalizeDoctorKey,
   today,
   uid,
-  usedTokens,
 } from '../../lib/storage';
 import {
   buildCancelledNosMap,
@@ -73,6 +75,10 @@ export const QueueTab: React.FC<QueueTabProps> = ({
   const [wSess, setWSess] = useState<SessionKey>(defaultSess);
   const [wReason, setWReason] = useState('');
   const [wInsertAfter, setWInsertAfter] = useState<string>('next');
+  const clinicDoctors = useMemo(() => getClinicDoctors(clinic), [clinic]);
+  const hasMultipleDoctors = clinicDoctors.length > 1;
+  const [doctorFilter, setDoctorFilter] = useState<string>('all');
+  const [wDoctorId, setWDoctorId] = useState<string>('primary');
 
   const repeatDays = typeof clinic.repeatDays === 'number' ? clinic.repeatDays : 7;
   const repeatFee = typeof clinic.repeatFee === 'number' ? clinic.repeatFee : 0;
@@ -114,15 +120,24 @@ export const QueueTab: React.FC<QueueTabProps> = ({
 
   const list = useMemo(() => {
     return sortTokensWithEmergency(
-      db.tokens.filter((t) => t.clinic === clinic.id && t.date === queueDate)
+      db.tokens.filter((t) => {
+        if (t.clinic !== clinic.id || t.date !== queueDate) return false;
+        if (!hasMultipleDoctors || doctorFilter === 'all') return true;
+        return normalizeDoctorKey(t.doctorId) === normalizeDoctorKey(doctorFilter);
+      })
     );
-  }, [db.tokens, clinic.id, queueDate]);
+  }, [db.tokens, clinic.id, queueDate, hasMultipleDoctors, doctorFilter]);
 
   const cancelledNosMap = useMemo(() => buildCancelledNosMap(db.tokens), [db.tokens]);
   const effectiveTokenNo = (t: TokenBooking) =>
     t.emergency
       ? t.no
-      : computeEffectiveTokenNo(t.no, cancelledNosMap[`${t.clinic}|${t.date}|${t.session}`]);
+      : computeEffectiveTokenNo(
+          t.no,
+          cancelledNosMap[clinicSlotKey(t.clinic, t.date, t.session, t.doctorId)]
+        );
+
+  const wDoctorKey = normalizeDoctorKey(wDoctorId);
 
   const todaySessionRegularTokens = useMemo(() => {
     return db.tokens
@@ -131,11 +146,12 @@ export const QueueTab: React.FC<QueueTabProps> = ({
           t.clinic === clinic.id &&
           t.date === today() &&
           t.session === wSess &&
+          normalizeDoctorKey(t.doctorId) === wDoctorKey &&
           !t.emergency &&
           t.status !== 'cancelled'
       )
       .sort((a, b) => a.no - b.no);
-  }, [db.tokens, clinic.id, wSess]);
+  }, [db.tokens, clinic.id, wSess, wDoctorKey]);
 
   const nextEmergencyAnchorNo = useMemo(() => {
     const activeOrSeen = todaySessionRegularTokens.filter(
@@ -161,15 +177,35 @@ export const QueueTab: React.FC<QueueTabProps> = ({
     if (!wName.trim()) return onToast('Enter patient name');
     if (!/^\d{10}$/.test(wPhone.trim())) return onToast('Enter a valid 10-digit mobile number');
     if (!wAge || Number(wAge) < 0 || Number(wAge) > 120) return onToast('Enter a valid age');
-    if (!isEmergencyMode && clinic.max - usedTokens(db, clinic.id, today(), wSess) <= 0) {
-      return onToast('That session is full');
+    if (!isEmergencyMode) {
+      const docUsed = db.tokens.filter(
+        (t) =>
+          t.clinic === clinic.id &&
+          t.date === today() &&
+          t.session === wSess &&
+          normalizeDoctorKey(t.doctorId) === wDoctorKey &&
+          t.status !== 'cancelled'
+      ).length;
+      if (clinic.max - docUsed <= 0) {
+        return onToast('That session is full for this doctor');
+      }
     }
     const no =
-      db.tokens.filter((t) => t.clinic === clinic.id && t.date === today() && t.session === wSess)
-        .length + 1;
+      db.tokens.filter(
+        (t) =>
+          t.clinic === clinic.id &&
+          t.date === today() &&
+          t.session === wSess &&
+          normalizeDoctorKey(t.doctorId) === wDoctorKey
+      ).length + 1;
 
     const existingEmergencyCount = db.tokens.filter(
-      (t) => t.clinic === clinic.id && t.date === today() && t.session === wSess && t.emergency
+      (t) =>
+        t.clinic === clinic.id &&
+        t.date === today() &&
+        t.session === wSess &&
+        normalizeDoctorKey(t.doctorId) === wDoctorKey &&
+        t.emergency
     ).length;
     const emergencyLabel = isEmergencyMode ? `E${existingEmergencyCount + 1}` : '';
     const insertAfterNo = isEmergencyMode
@@ -178,12 +214,16 @@ export const QueueTab: React.FC<QueueTabProps> = ({
         : Number(wInsertAfter) || 0
       : 0;
 
+    const chosenDoc =
+      clinicDoctors.find((d) => normalizeDoctorKey(d.id) === wDoctorKey) || clinicDoctors[0];
     const effectiveFee = walkinEffectiveFee;
     const isFree = effectiveFee === 0;
 
     const token: TokenBooking = {
       id: uid(),
       clinic: clinic.id,
+      doctorId: wDoctorKey,
+      doctorName: chosenDoc?.name || clinic.doctor,
       name: wName.trim(),
       phone: wPhone.trim(),
       age: Number(wAge),
@@ -247,6 +287,40 @@ export const QueueTab: React.FC<QueueTabProps> = ({
           </button>
         </div>
       </div>
+
+      {hasMultipleDoctors && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setDoctorFilter('all')}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              doctorFilter === 'all'
+                ? 'border-[#0f7b7b] bg-[#0f7b7b] text-white dark:border-[#2fa59f] dark:bg-[#2fa59f] dark:text-[#081213]'
+                : 'border-[#d6e4e4] bg-[#f7fbfb] text-[#566d6f] hover:border-[#0f7b7b]/50 dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#8ea8aa]'
+            }`}
+          >
+            All doctors
+          </button>
+          {clinicDoctors.map((docItem) => {
+            const dk = docItem.id;
+            const active = doctorFilter === dk;
+            return (
+              <button
+                key={docItem.id}
+                type="button"
+                onClick={() => setDoctorFilter(dk)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#0f7b7b] bg-[#0f7b7b] text-white dark:border-[#2fa59f] dark:bg-[#2fa59f] dark:text-[#081213]'
+                    : 'border-[#d6e4e4] bg-[#f7fbfb] text-[#566d6f] hover:border-[#0f7b7b]/50 dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#8ea8aa]'
+                }`}
+              >
+                {docItem.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {(() => {
         const hit = getHolidayForDate(clinic, queueDate);
@@ -336,6 +410,11 @@ export const QueueTab: React.FC<QueueTabProps> = ({
                     <div className="text-xs text-[#566d6f] dark:text-[#8ea8aa]">
                       {SESS_NAME[t.session]}
                     </div>
+                    {hasMultipleDoctors && (
+                      <div className="mt-0.5 truncate max-w-[130px] text-[11px] font-medium text-[#0a5c5c] dark:text-[#5ccbc6]">
+                        {t.doctorName || clinic.doctor}
+                      </div>
+                    )}
                     {t.emergency && (
                       <div className="mt-0.5 text-xs font-bold uppercase tracking-wide text-[#b02a1d] dark:text-[#f59a91]">
                         Emergency
@@ -483,6 +562,25 @@ export const QueueTab: React.FC<QueueTabProps> = ({
               <p className="mt-1.5 text-xs text-[#8f2419] dark:text-[#f2bbb5]">
                 Emergency tokens can be added even when the session cap is full.
               </p>
+            </div>
+          )}
+          {hasMultipleDoctors && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                Doctor
+              </label>
+              <select
+                value={wDoctorId}
+                onChange={(e) => setWDoctorId(e.target.value)}
+                className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
+              >
+                {clinicDoctors.map((docItem) => (
+                  <option key={docItem.id} value={docItem.id}>
+                    {docItem.name}
+                    {docItem.spec ? ` — ${docItem.spec}` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-2">

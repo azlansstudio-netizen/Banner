@@ -1,15 +1,23 @@
 import React, { useRef, useState } from 'react';
-import { Download, Eye, EyeOff, Trash2, Upload } from 'lucide-react';
+import { Download, Eye, EyeOff, Plus, Trash2, Upload } from 'lucide-react';
 import {
   Clinic,
   ClinicDatabase,
+  ClinicDoctor,
   DEFAULT_WORKING_DAYS,
   ROLE_NAME,
   StaffMember,
   StaffRole,
   WEEKDAY_LABELS,
 } from '../../types';
-import { exportDatabaseJson, formatTime12Hour, formatWorkingDays, normalizeWorkingDays } from '../../lib/storage';
+import {
+  exportDatabaseJson,
+  formatTime12Hour,
+  formatWorkingDays,
+  normalizeWorkingDays,
+  sanitizeClinicDoctors,
+  uid,
+} from '../../lib/storage';
 import { compressDoctorPhoto } from '../../lib/imageUpload';
 import { authEmailToDisplay, isFourDigitPin, resolveAccountIdentifier } from '../../lib/firebase';
 import { isValidUpiId, normalizeUpiId } from '../../lib/upi';
@@ -275,6 +283,7 @@ interface SettingsTabProps {
     workingDays?: number[];
     upiId?: string;
     doctorImage?: string;
+    doctors?: ClinicDoctor[];
     repeatDays?: number;
     repeatFee?: number;
   }) => Promise<void>;
@@ -309,6 +318,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     Array.isArray(clinic.workingDays) && clinic.workingDays.length > 0
       ? normalizeWorkingDays(clinic.workingDays)
       : [...DEFAULT_WORKING_DAYS]
+  );
+  const [extraDoctors, setExtraDoctors] = useState<ClinicDoctor[]>(() =>
+    sanitizeClinicDoctors(clinic.doctors).filter((d) => d.id !== 'primary')
   );
   const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -351,7 +363,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         repeatDays: Math.max(0, Math.min(365, Math.round(Number(form.repeatDays) || 0))),
         repeatFee: Math.max(0, Math.min(100000, Math.round(Number(form.repeatFee) || 0))),
         doctorImage: form.doctorImage,
+        doctors: sanitizeClinicDoctors(extraDoctors.filter((d) => d.id !== 'primary')),
       });
+      setExtraDoctors((prev) => sanitizeClinicDoctors(prev.filter((d) => d.id !== 'primary')));
       setForm((prev) => ({ ...prev, upiId: cleanUpi }));
       onToast('Clinic settings saved to cloud');
     } catch (err) {
@@ -508,6 +522,83 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <p className="mt-1 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
                 Patients pay online directly to this UPI ID via QR code or UPI app when booking a token.
               </p>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#dbe6e6] bg-[#f7fbfb] p-4 dark:border-[#24393b] dark:bg-[#0e1718]">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                    Additional doctors in this clinic (optional)
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                    Each doctor gets their own separate token queue number per date &amp; session. The lead doctor above is always included.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExtraDoctors((prev) =>
+                      prev.length >= 19
+                        ? prev
+                        : [...prev, { id: `d${uid().toLowerCase()}`, name: '', spec: '' }]
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#0f7b7b] px-3 py-1.5 text-xs font-semibold text-[#0f7b7b] hover:bg-[#e6f4f3] dark:border-[#3cb6b0] dark:text-[#5ccbc6] dark:hover:bg-[#173638]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add doctor
+                </button>
+              </div>
+              {extraDoctors.length === 0 ? (
+                <p className="text-xs text-[#566d6f] dark:text-[#8ea8aa]">
+                  Single-doctor clinic right now. Click &quot;Add doctor&quot; to enable multi-doctor booking.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {extraDoctors.map((docItem, idx) => (
+                    <div
+                      key={docItem.id}
+                      className="grid items-center gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                    >
+                      <input
+                        type="text"
+                        placeholder={`Doctor ${idx + 2} name (e.g. Dr. Meera Rao)`}
+                        value={docItem.name}
+                        onChange={(e) =>
+                          setExtraDoctors((prev) =>
+                            prev.map((x) =>
+                              x.id === docItem.id ? { ...x, name: e.target.value } : x
+                            )
+                          )
+                        }
+                        className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Speciality (e.g. Dentist, Pediatrician)"
+                        value={docItem.spec}
+                        onChange={(e) =>
+                          setExtraDoctors((prev) =>
+                            prev.map((x) =>
+                              x.id === docItem.id ? { ...x, spec: e.target.value } : x
+                            )
+                          )
+                        }
+                        className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExtraDoctors((prev) => prev.filter((x) => x.id !== docItem.id))
+                        }
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#c0392b]/50 text-[#c0392b] hover:bg-[#c0392b]/10 dark:text-[#ef7a6f]"
+                        aria-label={`Remove doctor ${idx + 2}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

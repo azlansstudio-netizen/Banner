@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Clinic, ClinicDatabase, SESS_NAME, TokenBooking } from '../../types';
-import { fmtDate, inr, today } from '../../lib/storage';
+import { clinicSlotKey, fmtDate, inr, today } from '../../lib/storage';
 import { buildCancelledNosMap, computeEffectiveTokenNo } from '../../lib/firestoreApi';
 import { PaymentStatusText } from '../ui/StatusText';
 
@@ -27,7 +27,10 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
   const effectiveTokenNo = (t: TokenBooking) =>
     t.emergency
       ? t.no
-      : computeEffectiveTokenNo(t.no, cancelledNosMap[`${t.clinic}|${t.date}|${t.session}`]);
+      : computeEffectiveTokenNo(
+          t.no,
+          cancelledNosMap[clinicSlotKey(t.clinic, t.date, t.session, t.doctorId)]
+        );
 
   const live = (t: TokenBooking) => t.status !== 'cancelled' && t.status !== 'noshow';
   const isRefundEligible = (t: TokenBooking) =>

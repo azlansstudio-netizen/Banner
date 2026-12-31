@@ -171,7 +171,7 @@ service cloud.firestore {
           'name', 'doctor', 'spec', 'city', 'address', 'phone',
           'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays',
           'subPlan', 'subExpires', 'subSuspended',
-          'ownerEmail', 'staffRoles', 'upiId', 'doctorImage', 'holidays', 'repeatDays', 'repeatFee', 'lastRenewRef', 'createdAt', 'updatedAt'
+          'ownerEmail', 'staffRoles', 'upiId', 'doctorImage', 'doctors', 'holidays', 'repeatDays', 'repeatFee', 'lastRenewRef', 'createdAt', 'updatedAt'
         ]) &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
         d.doctor is string && d.doctor.size() >= 1 && d.doctor.size() <= 120 &&
@@ -192,6 +192,7 @@ service cloud.firestore {
         d.staffRoles is map && d.staffRoles.size() <= 25 &&
         (!('upiId' in d) || isValidOptionalUpiId(d.upiId)) &&
         (!('doctorImage' in d) || isValidOptionalDoctorImage(d.doctorImage)) &&
+        (!('doctors' in d) || (d.doctors is list && d.doctors.size() <= 20 && (d.doctors.size() == 0 || d.doctors[0] is map))) &&
         (!('holidays' in d) || (d.holidays is list && d.holidays.size() <= 30 && (d.holidays.size() == 0 || d.holidays[0] is map))) &&
         (!('repeatDays' in d) || (d.repeatDays is number && d.repeatDays >= 0 && d.repeatDays <= 365)) &&
         (!('repeatFee' in d) || (d.repeatFee is number && d.repeatFee >= 0 && d.repeatFee <= 100000)) &&
@@ -202,10 +203,11 @@ service cloud.firestore {
 
     function isValidSlot(d) {
       return d.keys().hasAll(['clinicId', 'date', 'session', 'bookedCount', 'nextNo', 'updatedAt']) &&
-        d.keys().hasOnly(['clinicId', 'date', 'session', 'bookedCount', 'nextNo', 'currentNo', 'lastDoneNo', 'cancelledNos', 'updatedAt']) &&
+        d.keys().hasOnly(['clinicId', 'date', 'session', 'doctorId', 'bookedCount', 'nextNo', 'currentNo', 'lastDoneNo', 'cancelledNos', 'updatedAt']) &&
         isValidId(d.clinicId) &&
         isValidDateStr(d.date) &&
         isValidSession(d.session) &&
+        (!('doctorId' in d) || (d.doctorId is string && d.doctorId.size() <= 64)) &&
         d.bookedCount is number && d.bookedCount >= 0 && d.bookedCount <= 500 &&
         d.nextNo is number && d.nextNo >= 1 && d.nextNo <= 1000 &&
         (!('currentNo' in d) || (d.currentNo is number && d.currentNo >= 0 && d.currentNo <= 1000)) &&
@@ -243,7 +245,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ]) &&
         d.keys().hasOnly([
-          'clinicId', 'ownerUid', 'name', 'phone', 'age', 'gender', 'reason',
+          'clinicId', 'ownerUid', 'doctorId', 'doctorName', 'name', 'phone', 'age', 'gender', 'reason',
           'date', 'session', 'fee', 'no', 'method', 'pay', 'at', 'txn',
           'status', 'walkin', 'addedBy', 'paidBy', 'refund', 'refundDone',
           'refundUpiId', 'refundMethod', 'refundTxn', 'refundBy', 'refundVerified',
@@ -253,6 +255,8 @@ service cloud.firestore {
         ]) &&
         isValidId(d.clinicId) &&
         d.ownerUid is string && d.ownerUid.size() >= 1 && d.ownerUid.size() <= 128 &&
+        (!('doctorId' in d) || (d.doctorId is string && d.doctorId.size() <= 64)) &&
+        (!('doctorName' in d) || (d.doctorName is string && d.doctorName.size() <= 120)) &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
         isValidPhone(d.phone) &&
         d.age is number && d.age >= 0 && d.age <= 120 &&
@@ -671,7 +675,7 @@ service cloud.firestore {
             staffRoleInClinicData(existing()) == 'doctor' &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'doctor', 'spec', 'city', 'address', 'phone',
-              'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays', 'upiId', 'staffRoles', 'doctorImage', 'holidays', 'repeatDays', 'repeatFee', 'updatedAt'
+              'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays', 'upiId', 'staffRoles', 'doctorImage', 'doctors', 'holidays', 'repeatDays', 'repeatFee', 'updatedAt'
             ])
           ) ||
           (

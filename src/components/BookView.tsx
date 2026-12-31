@@ -36,6 +36,7 @@ import {
   formatWorkingDays,
   getActiveClinics,
   getClinic,
+  getClinicDoctors,
   getHolidayForDate,
   getUpcomingHolidays,
   inr,
@@ -146,14 +147,17 @@ export const BookView: React.FC<BookViewProps> = ({
     const q = clinicSearch.trim().toLowerCase();
     const list = !q
       ? activeClinics
-      : activeClinics.filter(
-          (c) =>
+      : activeClinics.filter((c) => {
+          const docNames = (c.doctors || []).map((d) => `${d.name} ${d.spec}`).join(' ');
+          return (
             c.name.toLowerCase().includes(q) ||
             c.doctor.toLowerCase().includes(q) ||
+            docNames.toLowerCase().includes(q) ||
             (c.spec || '').toLowerCase().includes(q) ||
             (c.city || '').toLowerCase().includes(q) ||
             (c.address || '').toLowerCase().includes(q)
-        );
+          );
+        });
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
   }, [activeClinics, clinicSearch]);
 
@@ -178,6 +182,8 @@ export const BookView: React.FC<BookViewProps> = ({
   const [dateTouched, setDateTouched] = useState(false);
   const [sessionTouched, setSessionTouched] = useState(false);
   const [payTouched, setPayTouched] = useState(false);
+  const [selectedDoctorId, setSelectedDoctorId] = useState('primary');
+  const [doctorTouched, setDoctorTouched] = useState(false);
   const [pastRecords, setPastRecords] = useState<Array<ConsultationRecord & { ownerUid?: string }>>([]);
   const [pastTokens, setPastTokens] = useState<Array<TokenBooking & { ownerUid?: string }>>([]);
   const [checkingPastVisits, setCheckingPastVisits] = useState(false);
@@ -202,6 +208,8 @@ export const BookView: React.FC<BookViewProps> = ({
   }, [registeredMobile, phone]);
 
   useEffect(() => {
+    setSelectedDoctorId('primary');
+    setDoctorTouched(false);
     setSessionTouched(false);
     setPayTouched(false);
   }, [clinic?.id]);
@@ -333,10 +341,23 @@ export const BookView: React.FC<BookViewProps> = ({
     );
   }
 
+  const clinicDoctors = getClinicDoctors(clinic);
+  const hasMultipleDoctors = clinicDoctors.length > 1;
+  const selectedDoctor =
+    clinicDoctors.find((d) => d.id === selectedDoctorId) || clinicDoctors[0] || null;
+  const activeDoctorKey =
+    selectedDoctor && selectedDoctor.id !== 'primary' ? selectedDoctor.id : '';
+
   const hasAfternoonSession = Boolean(clinic?.afternoon?.trim());
-  const morningBooked = clinic ? slotCounts[slotDocId(date, 'morning')]?.bookedCount || 0 : 0;
-  const afternoonBooked = clinic ? slotCounts[slotDocId(date, 'afternoon')]?.bookedCount || 0 : 0;
-  const eveningBooked = clinic ? slotCounts[slotDocId(date, 'evening')]?.bookedCount || 0 : 0;
+  const morningBooked = clinic
+    ? slotCounts[slotDocId(date, 'morning', activeDoctorKey)]?.bookedCount || 0
+    : 0;
+  const afternoonBooked = clinic
+    ? slotCounts[slotDocId(date, 'afternoon', activeDoctorKey)]?.bookedCount || 0
+    : 0;
+  const eveningBooked = clinic
+    ? slotCounts[slotDocId(date, 'evening', activeDoctorKey)]?.bookedCount || 0
+    : 0;
   const morningLeft = clinic ? Math.max(0, clinic.max - morningBooked) : 0;
   const afternoonLeft = clinic ? Math.max(0, clinic.max - afternoonBooked) : 0;
   const eveningLeft = clinic ? Math.max(0, clinic.max - eveningBooked) : 0;
@@ -366,6 +387,7 @@ export const BookView: React.FC<BookViewProps> = ({
   const isAgeValid = age.trim() !== '' && Number(age) >= 0 && Number(age) <= 120;
   const activeGuideStep:
     | 'clinic'
+    | 'doctor'
     | 'name'
     | 'phone'
     | 'age'
@@ -375,21 +397,23 @@ export const BookView: React.FC<BookViewProps> = ({
     | 'pay'
     | 'submit' = !clinic
     ? 'clinic'
-    : !name.trim()
-      ? 'name'
-      : !/^\d{10}$/.test(phone.trim())
-        ? 'phone'
-        : !isAgeValid
-          ? 'age'
-          : !genderTouched
-            ? 'gender'
-            : !dateTouched || selectedDateClosed
-              ? 'date'
-              : !sessionTouched || selectedLeft <= 0
-                ? 'session'
-                : needsPayChoice && !payTouched
-                  ? 'pay'
-                  : 'submit';
+    : hasMultipleDoctors && !doctorTouched
+      ? 'doctor'
+      : !name.trim()
+        ? 'name'
+        : !/^\d{10}$/.test(phone.trim())
+          ? 'phone'
+          : !isAgeValid
+            ? 'age'
+            : !genderTouched
+              ? 'gender'
+              : !dateTouched || selectedDateClosed
+                ? 'date'
+                : !sessionTouched || selectedLeft <= 0
+                  ? 'session'
+                  : needsPayChoice && !payTouched
+                    ? 'pay'
+                    : 'submit';
 
   const bookToken = async (
     signedInUser: User,
@@ -413,6 +437,8 @@ export const BookView: React.FC<BookViewProps> = ({
       const createdToken = await bookTokenTransaction({
         clinicId: clinic.id,
         ownerUid: signedInUser.uid,
+        doctorId: activeDoctorKey,
+        doctorName: selectedDoctor?.name || clinic.doctor,
         name: name.trim(),
         phone: phone.trim(),
         age: Number(age),
@@ -444,6 +470,7 @@ export const BookView: React.FC<BookViewProps> = ({
       setPhone(isMobileAuthEmail(signedInUser.email) ? authEmailToDisplay(signedInUser.email) : '');
       setAge('');
       setReason('');
+      setDoctorTouched(false);
       setGenderTouched(false);
       setDateTouched(false);
       setSessionTouched(false);
@@ -473,6 +500,9 @@ export const BookView: React.FC<BookViewProps> = ({
       setClinicDropdownOpen(true);
       clinicInputRef.current?.focus();
       return onToast('Please search and select a clinic first');
+    }
+    if (hasMultipleDoctors && !doctorTouched) {
+      return onToast('Please select a doctor to continue');
     }
     if (selectedDateHoliday) {
       return onToast(
@@ -678,8 +708,9 @@ export const BookView: React.FC<BookViewProps> = ({
                         )}
                       </div>
                       <div className="truncate text-xs font-medium text-[#2b546c] dark:text-[#9ec0cf]">
-                        {clinic.doctor}
-                        {clinic.spec ? ` · ${clinic.spec}` : ''}
+                        {selectedDoctor?.name || clinic.doctor}
+                        {selectedDoctor?.spec ? ` · ${selectedDoctor.spec}` : clinic.spec ? ` · ${clinic.spec}` : ''}
+                        {hasMultipleDoctors ? ` · ${clinicDoctors.length} doctors` : ''}
                       </div>
                     </div>
                   </div>
@@ -791,6 +822,65 @@ export const BookView: React.FC<BookViewProps> = ({
                 </div>
               )}
             </div>
+
+            {clinic && hasMultipleDoctors && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-xs font-bold text-[#0b334f] dark:text-[#d6ebf3] sm:text-sm">
+                    <Stethoscope className="h-4 w-4 text-[#0b5678] dark:text-[#5ccbc6]" />
+                    <span>Select doctor</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#0a8d96] dark:text-[#5ccbc6]">
+                    {clinicDoctors.length} doctors in this clinic
+                  </span>
+                </div>
+                <div
+                  className={`grid gap-2.5 rounded-2xl transition-all sm:grid-cols-2 ${
+                    activeGuideStep === 'doctor' ? 'guide-glow-theme p-1.5' : ''
+                  }`}
+                >
+                  {clinicDoctors.map((docItem) => {
+                    const active = selectedDoctor?.id === docItem.id && doctorTouched;
+                    return (
+                      <button
+                        key={docItem.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDoctorId(docItem.id);
+                          setDoctorTouched(true);
+                          setSessionTouched(false);
+                        }}
+                        aria-pressed={active}
+                        className={`flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left transition-all ${
+                          active
+                            ? 'tile-3d-active border-2 border-[#0b8a91] ring-2 ring-[#0b8a91]/25 dark:border-[#35c8c0] dark:ring-[#35c8c0]/25'
+                            : 'tile-3d hover:-translate-y-0.5 hover:border-[#12b5af] dark:hover:border-[#35c8c0]/70'
+                        }`}
+                      >
+                        <DoctorAvatar
+                          name={docItem.name}
+                          image={docItem.doctorImage || (docItem.id === 'primary' ? clinic.doctorImage : '')}
+                          sizeClass="h-11 w-11 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-extrabold text-[#0b334f] dark:text-[#e6f3f6]">
+                            {docItem.name}
+                          </div>
+                          <div className="truncate text-xs text-[#456a80] dark:text-[#8eb1c0]">
+                            {docItem.spec || 'Consulting doctor'}
+                          </div>
+                        </div>
+                        {active ? (
+                          <CheckCircle2 className="h-5 w-5 shrink-0 text-[#0b8a91] dark:text-[#4dd8cf]" />
+                        ) : (
+                          <span className="h-4 w-4 shrink-0 rounded-full border-2 border-[#a9cbd9] dark:border-[#3e6472]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Automatic Repeat Token Verification via Registered Mobile Number (No manual check) */}
             <div>

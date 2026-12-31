@@ -47,6 +47,13 @@ export interface Subscription {
   suspended: boolean;
 }
 
+export interface ClinicDoctor {
+  id: string;
+  name: string;
+  spec: string;
+  doctorImage?: string;
+}
+
 export interface Clinic {
   id: string;
   name: string;
@@ -68,6 +75,7 @@ export interface Clinic {
   staffRoles?: Record<string, StaffRole>;
   ownerEmail?: string;
   doctorImage?: string;
+  doctors?: ClinicDoctor[];
   holidays?: ClinicHoliday[];
   repeatDays?: number;
   repeatFee?: number;
@@ -78,6 +86,8 @@ export interface TokenBooking {
   id: string;
   clinic: string;
   ownerUid?: string;
+  doctorId?: string;
+  doctorName?: string;
   name: string;
   phone: string;
   age: string | number;

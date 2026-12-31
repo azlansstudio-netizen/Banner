@@ -36,12 +36,14 @@ export const TicketModal: React.FC<TicketModalProps> = ({
     }
     return false;
   };
+  const normDoc = (id?: string) => (!id || id === 'primary' ? '' : id);
   const ahead = db.tokens.filter(
     (x) =>
       x.id !== token.id &&
       x.clinic === token.clinic &&
       x.date === token.date &&
       x.session === token.session &&
+      normDoc(x.doctorId) === normDoc(token.doctorId) &&
       x.status === 'waiting' &&
       isBefore(x, token)
   ).length;
@@ -115,7 +117,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
           {fmtDate(token.date)} · {SESS_NAME[token.session]} ({clinic[token.session]})
         </div>
         <div className="mt-1 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
-          {clinic.doctor} · {clinic.name}
+          {token.doctorName || clinic.doctor} · {clinic.name}
         </div>
         {(clinic.address || clinic.city) && (
           <div className="mt-0.5 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
