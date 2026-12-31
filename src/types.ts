@@ -1,4 +1,4 @@
-export type StaffRole = 'doctor' | 'cashier' | 'rec1' | 'rec2' | 'rec3';
+export type StaffRole = 'clinic_admin' | 'doctor' | 'cashier' | 'rec1' | 'rec2' | 'rec3';
 
 export type SessionKey = 'morning' | 'afternoon' | 'evening';
 
@@ -10,7 +10,7 @@ export type PaymentMethod = 'upi' | 'card' | 'cash';
 
 export type AppTab = 'book' | 'my' | 'doc' | 'clinics' | 'labs' | 'privacy';
 
-export type DoctorTab = 'queue' | 'pts' | 'hist' | 'stock' | 'pay' | 'labs' | 'staff' | 'holidays' | 'set';
+export type DoctorTab = 'queue' | 'pts' | 'hist' | 'pay' | 'labs' | 'staff' | 'holidays' | 'set';
 
 export type PlanKey = 'd30' | 'd60' | 'd360' | 'trial' | 'custom';
 
@@ -52,6 +52,9 @@ export interface ClinicDoctor {
   name: string;
   spec: string;
   doctorImage?: string;
+  morning?: string;
+  afternoon?: string;
+  evening?: string;
 }
 
 export interface Clinic {
@@ -202,6 +205,7 @@ export const LAB_PLANS: Record<Exclude<LabPlanKey, 'custom'>, PlanDefinition> = 
 };
 
 export const ROLE_NAME: Record<StaffRole, string> = {
+  clinic_admin: 'Clinic Administrator',
   doctor: 'Doctor',
   cashier: 'Cashier',
   rec1: 'Receptionist 1',
@@ -259,18 +263,26 @@ export const STARTER_STOCK: Array<[string, string, number, number]> = [
   ['Vitamin D3 60000 IU', 'sachets', 30, 8],
 ];
 
-export function tabsForRole(role?: StaffRole): Array<[DoctorTab, string]> {
-  if (role === 'doctor') {
+export function tabsForRole(role?: StaffRole, isClinicAdmin = false): Array<[DoctorTab, string]> {
+  if (role === 'clinic_admin' || isClinicAdmin) {
     return [
       ['queue', 'Queue'],
       ['pts', 'Patients'],
       ['hist', 'Treatment history'],
-      ['stock', 'Stock'],
       ['pay', 'Payments'],
       ['labs', 'Tied labs'],
       ['staff', 'Staff'],
       ['holidays', 'Holidays'],
       ['set', 'Settings'],
+    ];
+  }
+  if (role === 'doctor') {
+    return [
+      ['queue', 'Queue'],
+      ['pts', 'Patients'],
+      ['hist', 'Treatment history'],
+      ['pay', 'Payments'],
+      ['labs', 'Tied labs'],
     ];
   }
   if (role === 'cashier') {
@@ -280,7 +292,6 @@ export function tabsForRole(role?: StaffRole): Array<[DoctorTab, string]> {
     ['queue', 'Queue'],
     ['pts', 'Patients'],
     ['hist', 'Treatment history'],
-    ['stock', 'Stock'],
   ];
 }
 

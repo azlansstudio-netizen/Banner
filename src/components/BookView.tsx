@@ -37,8 +37,10 @@ import {
   getActiveClinics,
   getClinic,
   getClinicDoctors,
+  getDoctorTimings,
   getHolidayForDate,
   getUpcomingHolidays,
+  hasCustomDoctorTimings,
   inr,
   isClinicWorkingDay,
   today,
@@ -291,10 +293,21 @@ export const BookView: React.FC<BookViewProps> = ({
   }, [user?.uid, user?.email, registeredMobile, clinic?.id, clinic?.holidays, clinic?.workingDays, repeatDays, date, phone, pastRecords, pastTokens]);
 
   useEffect(() => {
-    if (session === 'afternoon' && !clinic?.afternoon?.trim()) {
-      setSession('morning');
+    const docs = getClinicDoctors(clinic);
+    const chosen = docs.find((d) => d.id === selectedDoctorId) || docs[0] || null;
+    const tim = getDoctorTimings(clinic, chosen);
+    const hasM = Boolean(tim.morning.trim());
+    const hasA = Boolean(tim.afternoon.trim());
+    const hasE = Boolean(tim.evening.trim());
+    if (!hasM && !hasA && !hasE) return;
+    if (
+      (session === 'morning' && !hasM) ||
+      (session === 'afternoon' && !hasA) ||
+      (session === 'evening' && !hasE)
+    ) {
+      setSession(hasM ? 'morning' : hasA ? 'afternoon' : 'evening');
     }
-  }, [clinic?.id, clinic?.afternoon, session]);
+  }, [clinic?.id, clinic?.morning, clinic?.afternoon, clinic?.evening, clinic?.doctors, selectedDoctorId, session]);
 
   if (loadingClinics) {
     return (
@@ -342,13 +355,18 @@ export const BookView: React.FC<BookViewProps> = ({
   }
 
   const clinicDoctors = getClinicDoctors(clinic);
+  const hasNoDoctors = Boolean(clinic && clinicDoctors.length === 0);
   const hasMultipleDoctors = clinicDoctors.length > 1;
   const selectedDoctor =
     clinicDoctors.find((d) => d.id === selectedDoctorId) || clinicDoctors[0] || null;
   const activeDoctorKey =
     selectedDoctor && selectedDoctor.id !== 'primary' ? selectedDoctor.id : '';
 
-  const hasAfternoonSession = Boolean(clinic?.afternoon?.trim());
+  const selectedDoctorTimings = getDoctorTimings(clinic, selectedDoctor);
+  const hasMorningSession = Boolean(selectedDoctorTimings.morning.trim());
+  const hasAfternoonSession = Boolean(selectedDoctorTimings.afternoon.trim());
+  const hasEveningSession = Boolean(selectedDoctorTimings.evening.trim());
+
   const morningBooked = clinic
     ? slotCounts[slotDocId(date, 'morning', activeDoctorKey)]?.bookedCount || 0
     : 0;
@@ -361,8 +379,29 @@ export const BookView: React.FC<BookViewProps> = ({
   const morningLeft = clinic ? Math.max(0, clinic.max - morningBooked) : 0;
   const afternoonLeft = clinic ? Math.max(0, clinic.max - afternoonBooked) : 0;
   const eveningLeft = clinic ? Math.max(0, clinic.max - eveningBooked) : 0;
-  const selectedSession: SessionKey =
-    session === 'afternoon' && !hasAfternoonSession ? 'morning' : session;
+
+  const availableSessions: Array<[SessionKey, number]> = !clinic
+    ? [
+        ['morning', 0],
+        ['evening', 0],
+      ]
+    : (() => {
+        const list: Array<[SessionKey, number]> = [];
+        if (hasMorningSession) list.push(['morning', morningLeft]);
+        if (hasAfternoonSession) list.push(['afternoon', afternoonLeft]);
+        if (hasEveningSession) list.push(['evening', eveningLeft]);
+        if (list.length === 0) {
+          return [
+            ['morning', morningLeft],
+            ['evening', eveningLeft],
+          ];
+        }
+        return list;
+      })();
+
+  const selectedSession: SessionKey = availableSessions.some(([k]) => k === session)
+    ? session
+    : availableSessions[0][0];
   const selectedLeft =
     selectedSession === 'morning'
       ? morningLeft
@@ -500,6 +539,9 @@ export const BookView: React.FC<BookViewProps> = ({
       setClinicDropdownOpen(true);
       clinicInputRef.current?.focus();
       return onToast('Please search and select a clinic first');
+    }
+    if (hasNoDoctors) {
+      return onToast('No doctors have been added to this clinic yet. Please check back soon.');
     }
     if (hasMultipleDoctors && !doctorTouched) {
       return onToast('Please select a doctor to continue');
@@ -691,8 +733,11 @@ export const BookView: React.FC<BookViewProps> = ({
                 <div className="tile-3d-active mt-2.5 flex items-center justify-between gap-3 rounded-2xl border-2 border-[#0b8a91] bg-gradient-to-r from-[#dff8f6] via-[#e8fbfb] to-[#eaf6fd] px-3.5 py-2.5 shadow-[0_8px_20px_-8px_rgba(8,128,136,0.45)] dark:border-[#35c8c0] dark:from-[#123338] dark:via-[#112c32] dark:to-[#132934]">
                   <div className="flex min-w-0 items-center gap-3">
                     <DoctorAvatar
-                      name={clinic.doctor}
-                      image={clinic.doctorImage}
+                      name={selectedDoctor?.name || clinic.doctor}
+                      image={
+                        selectedDoctor?.doctorImage ||
+                        (selectedDoctor?.id === 'primary' ? clinic.doctorImage : '')
+                      }
                       sizeClass="h-10 w-10"
                     />
                     <div className="min-w-0">
@@ -766,8 +811,8 @@ export const BookView: React.FC<BookViewProps> = ({
                           >
                             <div className="flex min-w-0 items-center gap-3">
                               <DoctorAvatar
-                                name={c.doctor}
-                                image={c.doctorImage}
+                                name={c.doctor || c.doctors?.[0]?.name || c.name}
+                                image={c.doctorImage || c.doctors?.[0]?.doctorImage}
                                 sizeClass="h-11 w-11"
                               />
                               <div className="min-w-0">
@@ -788,8 +833,19 @@ export const BookView: React.FC<BookViewProps> = ({
                                   )}
                                 </div>
                                 <div className="mt-0.5 truncate text-xs font-semibold text-[#29516b] dark:text-[#b6d7e2]">
-                                  {c.doctor}
-                                  {c.spec ? ` · ${c.spec}` : ''}
+                                  {c.doctor ? (
+                                    <>
+                                      {c.doctor}
+                                      {c.spec ? ` · ${c.spec}` : ''}
+                                    </>
+                                  ) : c.doctors && c.doctors.length > 0 ? (
+                                    <>
+                                      {c.doctors[0].name}
+                                      {c.doctors[0].spec ? ` · ${c.doctors[0].spec}` : ''}
+                                    </>
+                                  ) : (
+                                    'Doctors coming soon'
+                                  )}
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#55778c] tabular-nums dark:text-[#8eb1c0]">
                                   <span className="inline-flex items-center gap-1">
@@ -822,6 +878,12 @@ export const BookView: React.FC<BookViewProps> = ({
                 </div>
               )}
             </div>
+
+            {clinic && hasNoDoctors && (
+              <div className="rounded-2xl border border-[#e8cfa0] bg-[#fff8ea] px-4 py-3 text-xs font-medium text-[#7b5314] dark:border-[#634b20] dark:bg-[#2a2112] dark:text-[#f0cb86]">
+                No doctors have been added to this clinic yet. Please check back soon.
+              </div>
+            )}
 
             {clinic && hasMultipleDoctors && (
               <div>
@@ -869,6 +931,21 @@ export const BookView: React.FC<BookViewProps> = ({
                           <div className="truncate text-xs text-[#456a80] dark:text-[#8eb1c0]">
                             {docItem.spec || 'Consulting doctor'}
                           </div>
+                          {(() => {
+                            const dt = getDoctorTimings(clinic, docItem);
+                            const parts = [dt.morning, dt.afternoon, dt.evening].filter(Boolean);
+                            if (parts.length === 0) return null;
+                            const isCustom = hasCustomDoctorTimings(docItem);
+                            return (
+                              <div
+                                className="mt-0.5 truncate text-[10px] font-medium text-[#087a83] tabular-nums dark:text-[#5ccbc6]"
+                                title={isCustom ? 'Separate doctor timings' : 'Clinic timings'}
+                              >
+                                <Clock className="mr-1 inline h-2.5 w-2.5 align-[-1px]" />
+                                {parts.join(' · ')}
+                              </div>
+                            );
+                          })()}
                         </div>
                         {active ? (
                           <CheckCircle2 className="h-5 w-5 shrink-0 text-[#0b8a91] dark:text-[#4dd8cf]" />
@@ -1324,21 +1401,14 @@ export const BookView: React.FC<BookViewProps> = ({
               </span>
               <div
                 className={`grid grid-cols-1 gap-3 rounded-2xl transition-all ${
-                  hasAfternoonSession ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                  availableSessions.length >= 3
+                    ? 'sm:grid-cols-3'
+                    : availableSessions.length === 2
+                      ? 'sm:grid-cols-2'
+                      : 'sm:grid-cols-1'
                 } ${activeGuideStep === 'session' ? 'guide-glow-theme p-1.5' : ''}`}
               >
-                {(
-                  (hasAfternoonSession
-                    ? [
-                        ['morning', morningLeft],
-                        ['afternoon', afternoonLeft],
-                        ['evening', eveningLeft],
-                      ]
-                    : [
-                        ['morning', morningLeft],
-                        ['evening', eveningLeft],
-                      ]) as Array<[SessionKey, number]>
-                ).map(([k, left]) => {
+                {availableSessions.map(([k, left]) => {
                   const full = !clinic || left <= 0 || selectedDateClosed;
                   const active = Boolean(clinic) && selectedSession === k && !selectedDateClosed;
                   return (
@@ -1391,7 +1461,7 @@ export const BookView: React.FC<BookViewProps> = ({
                             </span>
                           </div>
                           <div className="mt-0.5 text-xs text-[#456a80] tabular-nums dark:text-[#8eb1c0]">
-                            {clinic ? formatTime12Hour(clinic[k]) || '—' : '—'}
+                            {clinic ? selectedDoctorTimings[k] || '—' : '—'}
                           </div>
                         </div>
                       </div>
@@ -1509,9 +1579,9 @@ export const BookView: React.FC<BookViewProps> = ({
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={bookingBusy || selectedDateClosed}
+                disabled={bookingBusy || selectedDateClosed || hasNoDoctors}
                 className={`btn-3d-teal flex w-full items-center justify-between gap-3 rounded-full px-5 py-3 text-base font-bold disabled:cursor-not-allowed disabled:opacity-60 tabular-nums ${
-                  activeGuideStep === 'submit' && !bookingBusy ? 'guide-glow-btn' : ''
+                  activeGuideStep === 'submit' && !bookingBusy && !hasNoDoctors ? 'guide-glow-btn' : ''
                 }`}
               >
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15">
@@ -1522,8 +1592,10 @@ export const BookView: React.FC<BookViewProps> = ({
                     ? 'Booking…'
                     : !clinic
                       ? 'Select a Clinic to Book'
-                      : selectedDateClosed
-                        ? 'Clinic closed on selected date'
+                      : hasNoDoctors
+                        ? 'No doctors added yet'
+                        : selectedDateClosed
+                          ? 'Clinic closed on selected date'
                         : effectiveFee === 0
                           ? user
                             ? effectiveVisitType === 'repeat'
@@ -1562,8 +1634,8 @@ export const BookView: React.FC<BookViewProps> = ({
               </div>
               <div className="mt-2.5 flex items-start gap-3.5">
                 <DoctorAvatar
-                  name={clinic.doctor}
-                  image={clinic.doctorImage}
+                  name={selectedDoctor?.name || clinic.doctor || clinic.name}
+                  image={selectedDoctor?.doctorImage || clinic.doctorImage}
                   sizeClass="h-14 w-14"
                 />
                 <div className="min-w-0">
@@ -1571,10 +1643,12 @@ export const BookView: React.FC<BookViewProps> = ({
                     {clinic.name}
                   </h2>
                   <p className="mt-0.5 text-sm font-semibold text-[#29516b] dark:text-[#b6d7e2]">
-                    {clinic.doctor}
+                    {selectedDoctor?.name || clinic.doctor || 'Doctors coming soon'}
                   </p>
-                  {clinic.spec && (
-                    <p className="text-xs text-[#4b6f84] dark:text-[#8eb1c0]">{clinic.spec}</p>
+                  {(selectedDoctor?.spec || clinic.spec) && (
+                    <p className="text-xs text-[#4b6f84] dark:text-[#8eb1c0]">
+                      {selectedDoctor?.spec || clinic.spec}
+                    </p>
                   )}
                 </div>
               </div>

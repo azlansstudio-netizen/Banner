@@ -11,7 +11,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Clinic, SESS_NAME, TokenBooking } from '../types';
-import { fmtDate, inr, today } from '../lib/storage';
+import { fmtDate, getClinicDoctors, inr, normalizeDoctorKey, today } from '../lib/storage';
 import { computeEffectiveTokenNo } from '../lib/firestoreApi';
 import { DoctorAvatar } from './ui/DoctorAvatar';
 
@@ -235,7 +235,13 @@ export const WaitingQueueCard: React.FC<WaitingQueueCardProps> = ({
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <DoctorAvatar
               name={token.doctorName || clinic.doctor}
-              image={clinic.doctorImage}
+              image={(() => {
+                const dk = normalizeDoctorKey(token.doctorId);
+                const docMatch = dk
+                  ? getClinicDoctors(clinic).find((d) => normalizeDoctorKey(d.id) === dk)
+                  : null;
+                return docMatch?.doctorImage || clinic.doctorImage;
+              })()}
               sizeClass="h-12 w-12 sm:h-14 sm:w-14 ring-2 ring-[#11b5b3]/35 shadow-sm"
             />
             <div className="min-w-0">

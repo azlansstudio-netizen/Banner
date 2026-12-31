@@ -301,16 +301,16 @@ export async function seedStarterClinic(adminEmail: string): Promise<void> {
       subExpires: addDays(365),
       subSuspended: false,
       ownerEmail: emailKey,
-      staffRoles: { [emailKey]: 'doctor' },
+      staffRoles: { [emailKey]: 'clinic_admin' },
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
 
     const staffRef = doc(db, 'clinics', clinicId, 'staff', 's_owner');
     batch.set(staffRef, {
-      name: 'Dr. A. Sharma',
+      name: 'Clinic Administrator',
       email: emailKey,
-      role: 'doctor',
+      role: 'clinic_admin',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -346,6 +346,7 @@ export async function createClinicInCloud(input: {
   afternoon?: string;
   evening: string;
   workingDays?: number[];
+  adminName?: string;
   doctorEmail: string;
   doctorImage?: string;
   doctors?: ClinicDoctor[];
@@ -392,7 +393,7 @@ export async function createClinicInCloud(input: {
       subExpires: to,
       subSuspended: false,
       ownerEmail: emailLower,
-      staffRoles: emailLower ? { [emailLower]: 'doctor' } : {},
+      staffRoles: emailLower ? { [emailLower]: 'clinic_admin' } : {},
       upiId: cleanUpi,
       doctorImage: input.doctorImage || '',
       ...(sanitizeClinicDoctors(input.doctors).length > 0
@@ -406,9 +407,9 @@ export async function createClinicInCloud(input: {
 
     if (emailLower) {
       batch.set(doc(db, 'clinics', clinicId, 'staff', staffId), {
-        name: input.doctor.slice(0, 100),
+        name: (input.adminName || '').trim().slice(0, 100) || 'Clinic Administrator',
         email: emailLower,
-        role: 'doctor',
+        role: 'clinic_admin',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -988,11 +989,36 @@ export async function bookTokenTransaction(params: {
       const effectiveFee = visitType === 'repeat' ? repeatFee : clinicFee;
 
       if (!isEmergency) {
-        if (
-          params.session === 'afternoon' &&
-          !String(clinicData.afternoon || '').trim()
-        ) {
-          throw new Error('This clinic does not have an afternoon session.');
+        const docsList = Array.isArray(clinicData.doctors)
+          ? (clinicData.doctors as Array<Record<string, unknown>>)
+          : [];
+        const matchedDoc = doctorKey
+          ? docsList.find((d) => d && String(d.id || '') === doctorKey)
+          : null;
+        const docHasCustomTimings = Boolean(
+          matchedDoc &&
+            (String(matchedDoc.morning || '').trim() ||
+              String(matchedDoc.afternoon || '').trim() ||
+              String(matchedDoc.evening || '').trim())
+        );
+        const effMorning = docHasCustomTimings
+          ? String(matchedDoc?.morning || '').trim()
+          : String(clinicData.morning || '').trim();
+        const effAfternoon = docHasCustomTimings
+          ? String(matchedDoc?.afternoon || '').trim()
+          : String(clinicData.afternoon || '').trim();
+        const effEvening = docHasCustomTimings
+          ? String(matchedDoc?.evening || '').trim()
+          : String(clinicData.evening || '').trim();
+
+        if (params.session === 'morning' && !effMorning) {
+          throw new Error('This doctor does not have a morning session.');
+        }
+        if (params.session === 'afternoon' && !effAfternoon) {
+          throw new Error('This doctor does not have an afternoon session.');
+        }
+        if (params.session === 'evening' && !effEvening) {
+          throw new Error('This doctor does not have an evening session.');
         }
         if (!isDateOnWorkingDay(params.date, clinicWorkingDays)) {
           throw new Error(

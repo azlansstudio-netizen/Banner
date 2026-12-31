@@ -3,7 +3,10 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { LanguageProvider } from './lib/i18n.tsx';
+import { installUiCopyProtection } from './lib/uiProtection.ts';
 import './index.css';
+
+installUiCopyProtection();
 
 if (import.meta.env.PROD) {
   if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

@@ -442,7 +442,9 @@ export const QueueTab: React.FC<QueueTabProps> = ({
                     <div>
                       <PaymentStatusText token={t} />
                     </div>
-                    {t.pay !== 'paid' && t.status !== 'cancelled' && staff.role === 'doctor' && (
+                    {t.pay !== 'paid' &&
+                      t.status !== 'cancelled' &&
+                      (staff.role === 'doctor' || staff.role === 'clinic_admin') && (
                       <button
                         type="button"
                         onClick={() => onReceivePayClick(t)}
@@ -472,7 +474,7 @@ export const QueueTab: React.FC<QueueTabProps> = ({
                             }
                             className="whitespace-nowrap rounded-md bg-[#0f7b7b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0a5c5c] dark:bg-[#2fa59f] dark:text-[#081213] dark:hover:bg-[#3cb6b0]"
                           >
-                            {staff.role === 'doctor'
+                            {staff.role === 'doctor' || staff.role === 'clinic_admin'
                               ? t.status === 'inroom'
                                 ? 'Resume'
                                 : 'Consult'
@@ -495,7 +497,7 @@ export const QueueTab: React.FC<QueueTabProps> = ({
                           </button>
                         </>
                       )}
-                      {staff.role === 'doctor' &&
+                      {(staff.role === 'doctor' || staff.role === 'clinic_admin') &&
                         onSendLabTest &&
                         (t.status === 'done' || t.status === 'inroom') && (
                           <button

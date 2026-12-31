@@ -77,9 +77,11 @@ export const HistoryRecordCard: React.FC<HistoryItemProps> = ({ record, db, show
           {record.follow && record.by && <span aria-hidden="true">·</span>}
           {record.by && (
             <span>
-              {record.role && record.role !== 'doctor'
-                ? `Entered by ${record.by} (${ROLE_NAME[record.role] || record.role})`
-                : `Seen by ${record.by}`}
+              {record.role === 'clinic_admin'
+                ? 'Entered at clinic'
+                : record.role && record.role !== 'doctor'
+                  ? `Entered by ${record.by} (${ROLE_NAME[record.role] || record.role})`
+                  : `Seen by ${record.by}`}
             </span>
           )}
         </div>

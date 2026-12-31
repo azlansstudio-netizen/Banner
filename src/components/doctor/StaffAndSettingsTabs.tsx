@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Download, Eye, EyeOff, Plus, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Download, Eye, EyeOff, KeyRound, Trash2, Upload } from 'lucide-react';
 import {
   Clinic,
   ClinicDatabase,
@@ -16,11 +16,11 @@ import {
   formatWorkingDays,
   normalizeWorkingDays,
   sanitizeClinicDoctors,
-  uid,
 } from '../../lib/storage';
 import { compressDoctorPhoto } from '../../lib/imageUpload';
 import { authEmailToDisplay, isFourDigitPin, resolveAccountIdentifier } from '../../lib/firebase';
 import { isValidUpiId, normalizeUpiId } from '../../lib/upi';
+import { AdditionalDoctorsEditor, DoctorLoginDraft } from '../ui/AdditionalDoctorsEditor';
 import { DoctorAvatar } from '../ui/DoctorAvatar';
 import { Modal } from '../ui/Modal';
 
@@ -75,11 +75,11 @@ export const StaffTab: React.FC<StaffTabProps> = ({
   const confirmRemove = async () => {
     if (!removeTarget) return;
     if (
-      removeTarget.role === 'doctor' &&
-      clinic.staff.filter((s) => s.role === 'doctor').length < 2
+      removeTarget.role === 'clinic_admin' &&
+      clinic.staff.filter((s) => s.role === 'clinic_admin').length < 2
     ) {
       setRemoveTarget(null);
-      return onToast('Keep at least one doctor');
+      return onToast('Keep at least one Clinic Administrator');
     }
     try {
       await onRemoveStaff(removeTarget);
@@ -146,8 +146,9 @@ export const StaffTab: React.FC<StaffTabProps> = ({
         </div>
 
         <p className="mt-4 text-xs leading-relaxed text-[#566d6f] dark:text-[#8ea8aa]">
-          <strong className="text-[#12292b] dark:text-[#e6f1f1]">Doctor:</strong> full access (queue, stock, consultations, history, payments, staff, settings).{' '}
-          <strong className="text-[#12292b] dark:text-[#e6f1f1]">Receptionist 1–3:</strong> queue, walk-ins, add new medicines, no-shows, and treatment entry (no payments).{' '}
+          <strong className="text-[#12292b] dark:text-[#e6f1f1]">Clinic Administrator:</strong> oversees the clinic and is the only role allowed to add/remove doctors and staff, edit settings, holidays, and renew plans. Their name is never shown to patients.{' '}
+          <strong className="text-[#12292b] dark:text-[#e6f1f1]">Doctor:</strong> queue, consultations, patients, treatment history, payments, and lab tests.{' '}
+          <strong className="text-[#12292b] dark:text-[#e6f1f1]">Receptionist 1–3:</strong> queue, walk-ins, no-shows, and treatment entry (no payments).{' '}
           <strong className="text-[#12292b] dark:text-[#e6f1f1]">Cashier:</strong> Payments tab only. Staff sign in immediately using the mobile number and 4-digit PIN assigned below.
         </p>
       </div>
@@ -286,6 +287,7 @@ interface SettingsTabProps {
     doctors?: ClinicDoctor[];
     repeatDays?: number;
     repeatFee?: number;
+    doctorLogins?: Array<{ name: string; authEmail: string; pin: string }>;
   }) => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -322,8 +324,22 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [extraDoctors, setExtraDoctors] = useState<ClinicDoctor[]>(() =>
     sanitizeClinicDoctors(clinic.doctors).filter((d) => d.id !== 'primary')
   );
+  const [primaryLogin, setPrimaryLogin] = useState<DoctorLoginDraft>({ mobile: '', pin: '' });
+  const [showPrimaryPin, setShowPrimaryPin] = useState(false);
+  const [extraDoctorLogins, setExtraDoctorLogins] = useState<Record<string, DoctorLoginDraft>>({});
   const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const existingPrimaryDoctorStaff = (() => {
+    const target = form.doctor.trim().toLowerCase();
+    if (!target) return undefined;
+    return clinic.staff.find(
+      (s) => s.role === 'doctor' && s.name.trim().toLowerCase() === target
+    );
+  })();
+  const existingPrimaryLoginDisplay = existingPrimaryDoctorStaff
+    ? authEmailToDisplay(existingPrimaryDoctorStaff.email)
+    : '';
 
   const handlePhotoUpload = async (file: File) => {
     setPhotoBusy(true);
@@ -344,6 +360,46 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     if (cleanUpi && !isValidUpiId(cleanUpi)) {
       return onToast('Enter a valid UPI ID (e.g. drsharma@okaxis) or leave it blank.');
     }
+
+    const doctorLogins: Array<{ name: string; authEmail: string; pin: string }> = [];
+    if (primaryLogin.mobile.trim() || primaryLogin.pin.trim()) {
+      if (!form.doctor.trim()) {
+        return onToast('Enter primary doctor name before assigning login credentials');
+      }
+      const resolvedPrimary = resolveAccountIdentifier(primaryLogin.mobile);
+      if (!resolvedPrimary) {
+        return onToast('Enter a valid 10-digit login mobile number for the primary doctor');
+      }
+      if (!isFourDigitPin(primaryLogin.pin)) {
+        return onToast('Enter a 4-digit numeric login PIN for the primary doctor');
+      }
+      doctorLogins.push({
+        name: form.doctor.trim(),
+        authEmail: resolvedPrimary.authEmail,
+        pin: primaryLogin.pin.trim(),
+      });
+    }
+
+    for (const extraDoc of extraDoctors) {
+      const draft = extraDoctorLogins[extraDoc.id];
+      if (!draft || (!draft.mobile.trim() && !draft.pin.trim())) continue;
+      if (!extraDoc.name.trim()) {
+        return onToast('Enter the doctor name before assigning login credentials');
+      }
+      const resolvedExtra = resolveAccountIdentifier(draft.mobile);
+      if (!resolvedExtra) {
+        return onToast(`Enter a valid 10-digit login mobile number for ${extraDoc.name.trim()}`);
+      }
+      if (!isFourDigitPin(draft.pin)) {
+        return onToast(`Enter a 4-digit numeric login PIN for ${extraDoc.name.trim()}`);
+      }
+      doctorLogins.push({
+        name: extraDoc.name.trim(),
+        authEmail: resolvedExtra.authEmail,
+        pin: draft.pin.trim(),
+      });
+    }
+
     setSaving(true);
     try {
       await onUpdateClinic({
@@ -355,19 +411,27 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         phone: form.phone.trim(),
         fee: Math.max(0, Number(form.fee) || 0),
         max: Math.max(1, Number(form.max) || 1),
-        morning: formatTime12Hour(form.morning.trim()),
+        morning: formatTime12Hour(form.morning.trim()) || '9:00 AM – 1:00 PM',
         afternoon: formatTime12Hour(form.afternoon.trim()),
-        evening: formatTime12Hour(form.evening.trim()),
+        evening: formatTime12Hour(form.evening.trim()) || '5:00 PM – 8:00 PM',
         workingDays: normalizeWorkingDays(workingDays),
         upiId: cleanUpi,
         repeatDays: Math.max(0, Math.min(365, Math.round(Number(form.repeatDays) || 0))),
         repeatFee: Math.max(0, Math.min(100000, Math.round(Number(form.repeatFee) || 0))),
         doctorImage: form.doctorImage,
         doctors: sanitizeClinicDoctors(extraDoctors.filter((d) => d.id !== 'primary')),
+        doctorLogins: doctorLogins.length > 0 ? doctorLogins : undefined,
       });
       setExtraDoctors((prev) => sanitizeClinicDoctors(prev.filter((d) => d.id !== 'primary')));
       setForm((prev) => ({ ...prev, upiId: cleanUpi }));
-      onToast('Clinic settings saved to cloud');
+      setPrimaryLogin({ mobile: '', pin: '' });
+      setShowPrimaryPin(false);
+      setExtraDoctorLogins({});
+      onToast(
+        doctorLogins.length > 0
+          ? `Clinic settings saved & ${doctorLogins.length} doctor login${doctorLogins.length === 1 ? '' : 's'} ready`
+          : 'Clinic settings saved to cloud'
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to save settings');
     } finally {
@@ -392,7 +456,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-[#dbe6e6] bg-white p-5 dark:border-[#24393b] dark:bg-[#142224] sm:p-6">
-        <h2 className="text-lg font-bold text-[#12292b] dark:text-[#e6f1f1]">Clinic settings</h2>
+        <h2 className="text-lg font-bold text-[#12292b] dark:text-[#e6f1f1]">
+          Clinic settings &amp; doctors
+        </h2>
+        <p className="mt-1 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
+          Only the Clinic Administrator can add or edit doctors and clinic details. Patients only see the clinic name and doctors — never the administrator&apos;s name.
+        </p>
         <form onSubmit={handleSave} className="mt-4 space-y-5">
           <div className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-[#c6dada] bg-[#f7fbfb] p-4 dark:border-[#2a4547] dark:bg-[#0e1718]">
             <DoctorAvatar
@@ -444,8 +513,81 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {field('name', 'Clinic name')}
-            {field('doctor', 'Doctor name')}
+            {field('doctor', 'Primary doctor name')}
             {field('spec', 'Speciality')}
+            <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#cfe5e4] bg-[#f3faf9] p-3.5 dark:border-[#244446] dark:bg-[#0d1c1e]">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0a5c5c] dark:text-[#5ccbc6]">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Primary doctor login (mobile number &amp; 4-digit PIN)
+                </span>
+                {existingPrimaryLoginDisplay ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#dff5ea] px-2 py-0.5 text-[11px] font-semibold text-[#166534] dark:bg-[#173a29] dark:text-[#7ee2a8]">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Login active: {existingPrimaryLoginDisplay}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                    Optional · kept private (never shown to patients)
+                  </span>
+                )}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                    {existingPrimaryLoginDisplay
+                      ? 'New / reset mobile number'
+                      : 'Mobile number (10 digits)'}
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder={existingPrimaryLoginDisplay || '10-digit mobile number'}
+                    value={primaryLogin.mobile}
+                    onChange={(e) =>
+                      setPrimaryLogin((prev) => ({
+                        ...prev,
+                        mobile: e.target.value.replace(/[^\d+\s-]/g, '').slice(0, 14),
+                      }))
+                    }
+                    className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                    {existingPrimaryLoginDisplay
+                      ? 'New 4-digit PIN (blank to keep)'
+                      : '4-digit login PIN'}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPrimaryPin ? 'text' : 'password'}
+                      inputMode="numeric"
+                      autoComplete="new-password"
+                      maxLength={4}
+                      placeholder="e.g. 4821"
+                      value={primaryLogin.pin}
+                      onChange={(e) =>
+                        setPrimaryLogin((prev) => ({
+                          ...prev,
+                          pin: e.target.value.replace(/\D/g, '').slice(0, 4),
+                        }))
+                      }
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white py-2 pr-9 pl-3 font-mono text-sm tracking-widest tabular-nums text-[#12292b] placeholder:tracking-normal placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPrimaryPin ? 'Hide PIN' : 'Show PIN'}
+                      onClick={() => setShowPrimaryPin((v) => !v)}
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#566d6f] hover:text-[#12292b] dark:text-[#8ea8aa] dark:hover:text-[#e6f1f1]"
+                    >
+                      {showPrimaryPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
             {field('city', 'City')}
             {field('address', 'Address')}
             {field('phone', 'Clinic phone', 'tel')}
@@ -523,83 +665,22 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 Patients pay online directly to this UPI ID via QR code or UPI app when booking a token.
               </p>
             </div>
-            <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#dbe6e6] bg-[#f7fbfb] p-4 dark:border-[#24393b] dark:bg-[#0e1718]">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold text-[#12292b] dark:text-[#e6f1f1]">
-                    Additional doctors in this clinic (optional)
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
-                    Each doctor gets their own separate token queue number per date &amp; session. The lead doctor above is always included.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExtraDoctors((prev) =>
-                      prev.length >= 19
-                        ? prev
-                        : [...prev, { id: `d${uid().toLowerCase()}`, name: '', spec: '' }]
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#0f7b7b] px-3 py-1.5 text-xs font-semibold text-[#0f7b7b] hover:bg-[#e6f4f3] dark:border-[#3cb6b0] dark:text-[#5ccbc6] dark:hover:bg-[#173638]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add doctor
-                </button>
-              </div>
-              {extraDoctors.length === 0 ? (
-                <p className="text-xs text-[#566d6f] dark:text-[#8ea8aa]">
-                  Single-doctor clinic right now. Click &quot;Add doctor&quot; to enable multi-doctor booking.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {extraDoctors.map((docItem, idx) => (
-                    <div
-                      key={docItem.id}
-                      className="grid items-center gap-2 sm:grid-cols-[1fr_1fr_auto]"
-                    >
-                      <input
-                        type="text"
-                        placeholder={`Doctor ${idx + 2} name (e.g. Dr. Meera Rao)`}
-                        value={docItem.name}
-                        onChange={(e) =>
-                          setExtraDoctors((prev) =>
-                            prev.map((x) =>
-                              x.id === docItem.id ? { ...x, name: e.target.value } : x
-                            )
-                          )
-                        }
-                        className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Speciality (e.g. Dentist, Pediatrician)"
-                        value={docItem.spec}
-                        onChange={(e) =>
-                          setExtraDoctors((prev) =>
-                            prev.map((x) =>
-                              x.id === docItem.id ? { ...x, spec: e.target.value } : x
-                            )
-                          )
-                        }
-                        className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExtraDoctors((prev) => prev.filter((x) => x.id !== docItem.id))
-                        }
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#c0392b]/50 text-[#c0392b] hover:bg-[#c0392b]/10 dark:text-[#ef7a6f]"
-                        aria-label={`Remove doctor ${idx + 2}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <AdditionalDoctorsEditor
+              doctors={extraDoctors}
+              onChange={setExtraDoctors}
+              onToast={onToast}
+              existingStaff={clinic.staff}
+              loginDrafts={extraDoctorLogins}
+              onLoginDraftChange={(docId, patch) =>
+                setExtraDoctorLogins((prev) => ({
+                  ...prev,
+                  [docId]: {
+                    mobile: patch.mobile ?? prev[docId]?.mobile ?? '',
+                    pin: patch.pin ?? prev[docId]?.pin ?? '',
+                  },
+                }))
+              }
+            />
           </div>
 
           <button

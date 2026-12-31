@@ -528,7 +528,6 @@ export default function App() {
                 {t('privacyPolicy')}
               </button>
               <PWAInstallButton variant="footer" />
-              <span className="opacity-85">{t('footerSynced')}</span>
             </div>
           </div>
         </div>

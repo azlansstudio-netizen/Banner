@@ -6,7 +6,7 @@
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "doctor": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "doctor": { "type": "string", "maxLength": 120, "description": "Primary doctor display name. May be empty right after clinic onboarding until the Clinic Administrator adds doctors." },
         "spec": { "type": "string", "maxLength": 160 },
         "city": { "type": "string", "maxLength": 80 },
         "address": { "type": "string", "maxLength": 240 },
@@ -21,9 +21,9 @@
         "subExpires": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
         "subSuspended": { "type": "boolean" },
         "ownerEmail": { "type": "string", "maxLength": 160 },
-        "staffRoles": { "type": "object", "description": "Bounded map of lowercase staff email to role (max 25 entries)." },
+        "staffRoles": { "type": "object", "description": "Bounded map of lowercase staff email to role (clinic_admin, doctor, cashier, rec1, rec2, rec3; max 25 entries). Clinic Administrator name is stored only in private /staff subcollection and never exposed to patients." },
         "upiId": { "type": "string", "maxLength": 100, "pattern": "^(|[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64})$", "description": "Optional per-clinic/doctor UPI ID for online patient token bookings." },
-        "doctors": { "type": "array", "description": "Optional list of additional doctors practicing in this clinic (max 20 entries; each has id, name, spec, and optional doctorImage)." },
+        "doctors": { "type": "array", "description": "Optional list of additional doctors practicing in this clinic (max 20 entries; each has id, name, spec, and optional doctorImage, morning, afternoon, evening)." },
         "lastRenewRef": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

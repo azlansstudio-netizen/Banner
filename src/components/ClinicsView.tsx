@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarOff, Clock, Eye, EyeOff, KeyRound, MapPin, Plus, QrCode, Shield, Trash2, Upload } from 'lucide-react';
+import { CalendarOff, Clock, Edit3, Eye, EyeOff, KeyRound, MapPin, Plus, QrCode, Shield, Trash2, Upload } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import {
@@ -23,16 +23,17 @@ import {
   isClinicActive,
   normalizeWorkingDays,
   sanitizeClinicDoctors,
-  uid,
 } from '../lib/storage';
 import {
   authEmailToDisplay,
   db as firestoreDb,
   handleFirestoreError,
+  isFourDigitPin,
   isValidMobileNumber,
   normalizeMobileInput,
   OperationType,
   provisionMobileAdminAuthUid,
+  provisionStaffAuthAccount,
   resolveAccountIdentifier,
 } from '../lib/firebase';
 import {
@@ -50,12 +51,14 @@ import {
   revokeAdminCloud,
   seedStarterClinic,
   toggleClinicSuspend,
+  updateClinicSettings,
   updateClinicUpiIdCloud,
   UpiPaymentRequest,
 } from '../lib/firestoreApi';
 import { isValidUpiId, normalizeUpiId } from '../lib/upi';
 import { compressDoctorPhoto } from '../lib/imageUpload';
 import { useLanguage } from '../lib/i18n';
+import { AdditionalDoctorsEditor } from './ui/AdditionalDoctorsEditor';
 import { DoctorAvatar } from './ui/DoctorAvatar';
 import { Modal } from './ui/Modal';
 import { UpiRenewModal } from './modals/UpiRenewModal';
@@ -93,9 +96,11 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
   const [seeding, setSeeding] = useState(false);
 
   const doctorPhotoRef = useRef<HTMLInputElement | null>(null);
+  const clinicFormRef = useRef<HTMLElement | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const [addFormOpen, setAddFormOpen] = useState(false);
+  const [editingClinicId, setEditingClinicId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [kForm, setKForm] = useState({
     name: '',
@@ -110,7 +115,9 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
     afternoon: '',
     evening: '5:00 PM – 8:00 PM',
     workingDays: [...DEFAULT_WORKING_DAYS],
+    adminName: '',
     doctorEmail: '',
+    adminPin: '',
     doctorImage: '',
     doctorImageInfo: '',
     extraDoctors: [] as ClinicDoctor[],
@@ -138,6 +145,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
   const [adminMobile, setAdminMobile] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [showClinicAdminPin, setShowClinicAdminPin] = useState(false);
   const [adminBusy, setAdminBusy] = useState(false);
 
   useEffect(() => {
@@ -281,16 +289,128 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
     [kForm.planName, kForm.subPrice, kForm.tenureValue, kForm.tenureUnit]
   );
 
+  const createEmptyClinicForm = () => ({
+    name: '',
+    doctor: '',
+    spec: '',
+    city: '',
+    address: '',
+    phone: '',
+    fee: '300',
+    max: '20',
+    morning: '9:00 AM – 1:00 PM',
+    afternoon: '',
+    evening: '5:00 PM – 8:00 PM',
+    workingDays: [...DEFAULT_WORKING_DAYS],
+    adminName: '',
+    doctorEmail: '',
+    adminPin: '',
+    doctorImage: '',
+    doctorImageInfo: '',
+    extraDoctors: [] as ClinicDoctor[],
+    repeatDays: '7',
+    repeatFee: '0',
+    upiId: '',
+    plan: 'trial' as PlanKey,
+    planName: PLANS.trial.name,
+    subPrice: String(PLANS.trial.price),
+    tenureValue: String(PLANS.trial.tenureValue),
+    tenureUnit: PLANS.trial.tenureUnit as TenureUnit,
+    method: 'UPI',
+  });
+
+  const resetClinicForm = () => {
+    setKForm(createEmptyClinicForm());
+    setShowClinicAdminPin(false);
+    setEditingClinicId(null);
+  };
+
+  const openEditClinic = (c: CloudClinic) => {
+    setEditingClinicId(c.id);
+    setKForm({
+      ...createEmptyClinicForm(),
+      name: c.name || '',
+      doctor: c.doctor || '',
+      spec: c.spec || '',
+      city: c.city || '',
+      address: c.address || '',
+      phone: c.phone || '',
+      fee: String(c.fee ?? 0),
+      max: String(c.max ?? 20),
+      morning: formatTime12Hour(c.morning || ''),
+      afternoon: formatTime12Hour(c.afternoon || ''),
+      evening: formatTime12Hour(c.evening || ''),
+      workingDays:
+        Array.isArray(c.workingDays) && c.workingDays.length > 0
+          ? normalizeWorkingDays(c.workingDays)
+          : [...DEFAULT_WORKING_DAYS],
+      doctorEmail: authEmailToDisplay(c.ownerEmail) || '',
+      doctorImage: c.doctorImage || '',
+      doctorImageInfo: '',
+      extraDoctors: sanitizeClinicDoctors(c.doctors).filter((d) => d.id !== 'primary'),
+      repeatDays: String(typeof c.repeatDays === 'number' ? c.repeatDays : 7),
+      repeatFee: String(typeof c.repeatFee === 'number' ? c.repeatFee : 0),
+      upiId: c.upiId || '',
+    });
+    setAddFormOpen(true);
+    setTimeout(() => {
+      clinicFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
   const handleAddClinicSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!kForm.name.trim()) return onToast('Clinic name is required');
-    if (!kForm.doctor.trim()) return onToast('Doctor name is required');
     if (kForm.phone.trim() && !/^\d{10}$/.test(kForm.phone.trim())) {
       return onToast('Clinic phone must be 10 digits');
     }
+    if (kForm.workingDays.length === 0) {
+      return onToast('Select at least one working day for the clinic');
+    }
+
+    if (editingClinicId) {
+      const cleanUpi = normalizeUpiId(kForm.upiId);
+      if (cleanUpi && !isValidUpiId(cleanUpi)) {
+        return onToast('Enter a valid Doctor / Clinic UPI ID (e.g. drsharma@okaxis) or leave blank');
+      }
+      setBusy(true);
+      try {
+        await updateClinicSettings(editingClinicId, {
+          name: kForm.name.trim(),
+          doctor: kForm.doctor.trim(),
+          spec: kForm.spec.trim(),
+          city: kForm.city.trim(),
+          address: kForm.address.trim(),
+          phone: kForm.phone.trim(),
+          fee: Math.max(0, Number(kForm.fee) || 0),
+          max: Math.max(1, Number(kForm.max) || 1),
+          morning: formatTime12Hour(kForm.morning.trim()) || '9:00 AM – 1:00 PM',
+          afternoon: formatTime12Hour(kForm.afternoon.trim()),
+          evening: formatTime12Hour(kForm.evening.trim()) || '5:00 PM – 8:00 PM',
+          workingDays: normalizeWorkingDays(kForm.workingDays),
+          upiId: cleanUpi,
+          doctorImage: kForm.doctorImage,
+          doctors: sanitizeClinicDoctors(kForm.extraDoctors),
+          repeatDays: Math.max(0, Math.min(365, Math.round(Number(kForm.repeatDays) || 0))),
+          repeatFee: Math.max(0, Math.min(100000, Math.round(Number(kForm.repeatFee) || 0))),
+        });
+        onToast(`${kForm.name.trim()} updated`);
+        resetClinicForm();
+        setAddFormOpen(false);
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to update clinic');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     const resolvedDoctor = resolveAccountIdentifier(kForm.doctorEmail);
     if (!resolvedDoctor) {
-      return onToast('Enter a valid 10-digit doctor mobile number');
+      return onToast('Enter a valid 10-digit Clinic Administrator mobile number');
+    }
+    if (!isFourDigitPin(kForm.adminPin)) {
+      return onToast('Enter a 4-digit numeric login PIN for the Clinic Administrator');
     }
     const parsedPrice = Number(kForm.subPrice);
     if (Number.isNaN(parsedPrice) || parsedPrice < 0) {
@@ -301,69 +421,41 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
       return onToast('Tenure duration must be at least 1');
     }
 
-    const cleanUpi = normalizeUpiId(kForm.upiId);
-    if (cleanUpi && !isValidUpiId(cleanUpi)) {
-      return onToast('Enter a valid Doctor / Clinic UPI ID (e.g. drsharma@okaxis) or leave blank');
-    }
-    if (kForm.workingDays.length === 0) {
-      return onToast('Select at least one working day for the clinic');
-    }
-
     setBusy(true);
     try {
+      await provisionStaffAuthAccount(
+        resolvedDoctor.authEmail,
+        kForm.adminPin,
+        kForm.adminName.trim() || 'Clinic Administrator'
+      );
       await createClinicInCloud({
         name: kForm.name.trim(),
-        doctor: kForm.doctor.trim(),
-        spec: kForm.spec.trim(),
+        doctor: '',
+        spec: '',
         city: kForm.city.trim(),
         address: kForm.address.trim(),
         phone: kForm.phone.trim(),
-        fee: Math.max(0, Number(kForm.fee) || 0),
-        max: Math.max(1, Number(kForm.max) || 1),
-        morning: formatTime12Hour(kForm.morning.trim()) || '9:00 AM – 1:00 PM',
-        afternoon: formatTime12Hour(kForm.afternoon.trim()),
-        evening: formatTime12Hour(kForm.evening.trim()) || '5:00 PM – 8:00 PM',
+        fee: 0,
+        max: 20,
+        morning: '9:00 AM – 1:00 PM',
+        afternoon: '',
+        evening: '5:00 PM – 8:00 PM',
         workingDays: normalizeWorkingDays(kForm.workingDays),
+        adminName: kForm.adminName.trim(),
         doctorEmail: resolvedDoctor.authEmail,
-        doctorImage: kForm.doctorImage,
-        doctors: sanitizeClinicDoctors(kForm.extraDoctors),
-        repeatDays: Math.max(0, Math.min(365, Math.round(Number(kForm.repeatDays) || 0))),
-        repeatFee: Math.max(0, Math.min(100000, Math.round(Number(kForm.repeatFee) || 0))),
-        upiId: cleanUpi,
+        doctorImage: '',
+        doctors: [],
+        repeatDays: 7,
+        repeatFee: 0,
+        upiId: '',
         planName: kForm.planName.trim() || undefined,
         price: parsedPrice,
         tenureValue: parsedTenure,
         tenureUnit: kForm.tenureUnit,
         method: kForm.method,
       });
-      onToast(`${kForm.name.trim()} added`);
-      setKForm({
-        name: '',
-        doctor: '',
-        spec: '',
-        city: '',
-        address: '',
-        phone: '',
-        fee: '300',
-        max: '20',
-        morning: '9:00 AM – 1:00 PM',
-        afternoon: '',
-        evening: '5:00 PM – 8:00 PM',
-        workingDays: [...DEFAULT_WORKING_DAYS],
-        doctorEmail: '',
-        doctorImage: '',
-        doctorImageInfo: '',
-        extraDoctors: [],
-        repeatDays: '7',
-        repeatFee: '0',
-        upiId: '',
-        plan: 'trial',
-        planName: PLANS.trial.name,
-        subPrice: String(PLANS.trial.price),
-        tenureValue: String(PLANS.trial.tenureValue),
-        tenureUnit: PLANS.trial.tenureUnit,
-        method: 'UPI',
-      });
+      onToast(`${kForm.name.trim()} added — administrator can sign in with mobile & 4-digit PIN to add doctors and staff`);
+      resetClinicForm();
       setAddFormOpen(false);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to add clinic');
@@ -437,11 +529,21 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => setAddFormOpen((v) => !v)}
+                onClick={() => {
+                  if (addFormOpen && !editingClinicId) {
+                    setAddFormOpen(false);
+                  } else {
+                    resetClinicForm();
+                    setAddFormOpen(true);
+                    setTimeout(() => {
+                      clinicFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 50);
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f7b7b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0a5c5c] dark:bg-[#2fa59f] dark:text-[#081213]"
               >
                 <Plus className="h-4 w-4" />
-                {addFormOpen ? 'Close form' : 'Add a clinic'}
+                {addFormOpen && !editingClinicId ? 'Close form' : 'Add a clinic'}
               </button>
             </div>
           </div>
@@ -470,13 +572,31 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                     >
                       <td className="py-3 pr-3">
                         <div className="flex items-center gap-3">
-                          <DoctorAvatar name={c.doctor} image={c.doctorImage} sizeClass="h-9 w-9" />
+                          <DoctorAvatar
+                            name={c.doctor || c.doctors?.[0]?.name || c.name}
+                            image={c.doctorImage || c.doctors?.[0]?.doctorImage}
+                            sizeClass="h-9 w-9"
+                          />
                           <div className="min-w-0">
                             <div className="font-semibold text-[#12292b] dark:text-[#e6f1f1]">
                               {c.name}
                             </div>
                             <div className="text-xs text-[#566d6f] dark:text-[#8ea8aa]">
-                              {c.doctor}
+                              {c.doctor ? (
+                                <>
+                                  {c.doctor}
+                                  {c.doctors && c.doctors.length > 0
+                                    ? ` + ${c.doctors.length} more`
+                                    : ''}
+                                </>
+                              ) : c.doctors && c.doctors.length > 0 ? (
+                                <>
+                                  {c.doctors[0].name}
+                                  {c.doctors.length > 1 ? ` + ${c.doctors.length - 1} more` : ''}
+                                </>
+                              ) : (
+                                'No doctors added yet'
+                              )}
                               {c.city ? ` · ${c.city}` : ''}
                             </div>
                             <div className="mt-0.5 font-mono text-[11px] text-[#0a5c5c] dark:text-[#5ccbc6]">
@@ -496,6 +616,14 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                       </td>
                       <td className="py-3 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditClinic(c)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#0f7b7b]/60 px-2.5 py-1 text-xs font-semibold text-[#0f7b7b] hover:bg-[#e6f4f3] dark:border-[#3cb6b0]/60 dark:text-[#5ccbc6]"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            Edit
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -546,404 +674,442 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
         </section>
 
         {addFormOpen && (
-          <section className="rounded-xl border border-[#dbe6e6] bg-white p-5 dark:border-[#24393b] dark:bg-[#142224] sm:p-6">
-            <h2 className="text-lg font-bold text-[#12292b] dark:text-[#e6f1f1]">Add a clinic</h2>
-            <p className="mt-1 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
-              Assign the lead doctor's 10-digit mobile number so they can sign in and manage staff, stock, and patients.
-            </p>
-            <form onSubmit={handleAddClinicSubmit} className="mt-4 space-y-5">
-              {/* Doctor photo upload */}
-              <div
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) handleDoctorPhotoFile(file);
+          <section
+            ref={clinicFormRef}
+            className="rounded-xl border border-[#dbe6e6] bg-white p-5 dark:border-[#24393b] dark:bg-[#142224] sm:p-6"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                  {editingClinicId ? 'Edit clinic' : 'Add a clinic'}
+                </h2>
+                <p className="mt-1 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
+                  {editingClinicId
+                    ? 'Update clinic details, doctors, photos, separate timings, working days, fees, and UPI ID. Only the clinic name and doctors are shown to patients.'
+                    : 'Enter clinic details, assign a Clinic Administrator login, and set the subscription. After onboarding, the Clinic Administrator signs in to add doctors (with mobile & 4-digit PIN) and staff.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  resetClinicForm();
+                  setAddFormOpen(false);
                 }}
-                className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-[#c6dada] bg-[#f7fbfb] p-4 dark:border-[#2a4547] dark:bg-[#0e1718]"
+                className="rounded-lg border border-[#d6e4e4] px-3 py-1.5 text-xs font-semibold text-[#395254] hover:bg-[#eef5f5] dark:border-[#294043] dark:text-[#b6cbcd]"
               >
-                <DoctorAvatar
-                  name={kForm.doctor || 'Doctor'}
-                  image={kForm.doctorImage}
-                  sizeClass="h-16 w-16"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-[#12292b] dark:text-[#e6f1f1]">
-                    Doctor photo (optional)
-                  </div>
-                  <p className="mt-0.5 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
-                    Upload any portrait photo (JPG, PNG, WebP). Shown on the clinic directory and booking page.
-                    {kForm.doctorImageInfo ? ` (${kForm.doctorImageInfo})` : ''}
+                Cancel
+              </button>
+            </div>
+            <form onSubmit={handleAddClinicSubmit} className="mt-4 space-y-5">
+              {/* Step 1: Clinic details */}
+              <div className="rounded-xl border border-[#dbe6e6] bg-[#f7fbfb] p-4 dark:border-[#24393b] dark:bg-[#0e1718]">
+                <div className="mb-3">
+                  <h3 className="text-sm font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                    1. Clinic details
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                    Clinic name, location, contact number, and weekly working days.
                   </p>
                 </div>
-                <input
-                  ref={doctorPhotoRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Clinic name *
+                    </label>
+                    <input
+                      type="text"
+                      value={kForm.name}
+                      onChange={(e) => setKForm((p) => ({ ...p, name: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      City
+                    </label>
+                    <input
+                      type="text"
+                      value={kForm.city}
+                      onChange={(e) => setKForm((p) => ({ ...p, city: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Clinic phone (10 digits)
+                    </label>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      value={kForm.phone}
+                      onChange={(e) =>
+                        setKForm((p) => ({
+                          ...p,
+                          phone: e.target.value.replace(/\D/g, '').slice(0, 10),
+                        }))
+                      }
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Address
+                    </label>
+                    <input
+                      type="text"
+                      value={kForm.address}
+                      onChange={(e) => setKForm((p) => ({ ...p, address: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                        Working days *
+                      </label>
+                      <span className="text-[11px] font-semibold text-[#0a5c5c] dark:text-[#5ccbc6]">
+                        {formatWorkingDays(kForm.workingDays)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {WEEKDAY_LABELS.map(({ day, short, label }) => {
+                        const active = kForm.workingDays.includes(day);
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            aria-pressed={active}
+                            aria-label={label}
+                            onClick={() => {
+                              setKForm((p) => {
+                                const exists = p.workingDays.includes(day);
+                                if (exists && p.workingDays.length === 1) {
+                                  return p;
+                                }
+                                const next = exists
+                                  ? p.workingDays.filter((d) => d !== day)
+                                  : [...p.workingDays, day];
+                                return { ...p, workingDays: normalizeWorkingDays(next) };
+                              });
+                            }}
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                              active
+                                ? 'border-[#0f7b7b] bg-[#0f7b7b] text-white dark:border-[#2fa59f] dark:bg-[#2fa59f] dark:text-[#081213]'
+                                : 'border-[#d6e4e4] bg-white text-[#566d6f] hover:border-[#0f7b7b]/50 hover:text-[#0f7b7b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#8ea8aa]'
+                            }`}
+                          >
+                            {short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Step 2: Clinic Administrator login (new clinic only) */}
+              {!editingClinicId && (
+                <div className="rounded-xl border border-[#b8dbd9] bg-[#f4fbfa] p-4 dark:border-[#264b4e] dark:bg-[#0d1f21]">
+                  <div className="mb-3">
+                    <h3 className="text-sm font-bold text-[#0a5c5c] dark:text-[#5ccbc6]">
+                      2. Clinic Administrator login (internal — never shown to patients)
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                      The Clinic Administrator oversees the clinic and is the only role allowed to add or remove doctors and staff. Patients only see the clinic name and doctors.
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                        Administrator name (internal only)
+                      </label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        placeholder="e.g. Clinic Manager"
+                        value={kForm.adminName}
+                        onChange={(e) => setKForm((p) => ({ ...p, adminName: e.target.value }))}
+                        className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                        Administrator mobile number *
+                      </label>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder="10-digit mobile number"
+                        value={kForm.doctorEmail}
+                        onChange={(e) =>
+                          setKForm((p) => ({
+                            ...p,
+                            doctorEmail: e.target.value.replace(/[^\d+\s-]/g, '').slice(0, 14),
+                          }))
+                        }
+                        className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                        4-digit login PIN *
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showClinicAdminPin ? 'text' : 'password'}
+                          inputMode="numeric"
+                          autoComplete="new-password"
+                          maxLength={4}
+                          placeholder="e.g. 4821"
+                          value={kForm.adminPin}
+                          onChange={(e) =>
+                            setKForm((p) => ({
+                              ...p,
+                              adminPin: e.target.value.replace(/\D/g, '').slice(0, 4),
+                            }))
+                          }
+                          className="w-full rounded-lg border border-[#d6e4e4] bg-white py-2 pr-9 pl-3 font-mono text-sm tracking-widest tabular-nums text-[#12292b] placeholder:tracking-normal placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                        />
+                        <button
+                          type="button"
+                          aria-label={showClinicAdminPin ? 'Hide PIN' : 'Show PIN'}
+                          onClick={() => setShowClinicAdminPin((v) => !v)}
+                          className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#566d6f] hover:text-[#12292b] dark:text-[#8ea8aa] dark:hover:text-[#e6f1f1]"
+                        >
+                          {showClinicAdminPin ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Doctor details, fee & timings (edit existing clinic only; new clinics are populated by Clinic Administrator) */}
+              {editingClinicId && (
+              <div className="space-y-4 rounded-xl border border-[#dbe6e6] bg-[#f7fbfb] p-4 dark:border-[#24393b] dark:bg-[#0e1718]">
+                <div>
+                  <h3 className="text-sm font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                    2. Doctor details, fee &amp; timings
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                    Update the primary doctor&apos;s photo, speciality, consultation fee, timings, repeat token settings, UPI ID, and any additional doctors.
+                  </p>
+                </div>
+
+                {/* Doctor photo upload */}
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const file = e.dataTransfer.files?.[0];
                     if (file) handleDoctorPhotoFile(file);
                   }}
-                />
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={photoBusy}
-                    onClick={() => doctorPhotoRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0f7b7b] px-3 py-1.5 text-xs font-semibold text-[#0f7b7b] hover:bg-[#e6f4f3] disabled:opacity-60 dark:border-[#3cb6b0] dark:text-[#5ccbc6] dark:hover:bg-[#173638]"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    {photoBusy
-                      ? 'Optimizing…'
-                      : kForm.doctorImage
-                        ? 'Change photo'
-                        : 'Upload photo'}
-                  </button>
-                  {kForm.doctorImage && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setKForm((p) => ({ ...p, doctorImage: '', doctorImageInfo: '' }))
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#c0392b]/50 px-2.5 py-1.5 text-xs font-semibold text-[#c0392b] hover:bg-[#c0392b]/10 dark:text-[#ef7a6f]"
-                      title="Remove doctor photo"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Clinic name *
-                  </label>
-                  <input
-                    type="text"
-                    value={kForm.name}
-                    onChange={(e) => setKForm((p) => ({ ...p, name: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
+                  className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-[#c6dada] bg-white p-4 dark:border-[#2a4547] dark:bg-[#142224]"
+                >
+                  <DoctorAvatar
+                    name={kForm.doctor || 'Doctor'}
+                    image={kForm.doctorImage}
+                    sizeClass="h-16 w-16"
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Doctor name *
-                  </label>
-                  <input
-                    type="text"
-                    value={kForm.doctor}
-                    onChange={(e) => setKForm((p) => ({ ...p, doctor: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Doctor mobile number *
-                  </label>
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    placeholder="10-digit mobile number"
-                    value={kForm.doctorEmail}
-                    onChange={(e) => setKForm((p) => ({ ...p, doctorEmail: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Speciality
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Pediatrician (MBBS, DCH)"
-                    value={kForm.spec}
-                    onChange={(e) => setKForm((p) => ({ ...p, spec: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    City
-                  </label>
-                  <input
-                    type="text"
-                    value={kForm.city}
-                    onChange={(e) => setKForm((p) => ({ ...p, city: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Address
-                  </label>
-                  <input
-                    type="text"
-                    value={kForm.address}
-                    onChange={(e) => setKForm((p) => ({ ...p, address: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Clinic phone (10 digits)
-                  </label>
-                  <input
-                    type="tel"
-                    maxLength={10}
-                    value={kForm.phone}
-                    onChange={(e) =>
-                      setKForm((p) => ({
-                        ...p,
-                        phone: e.target.value.replace(/\D/g, '').slice(0, 10),
-                      }))
-                    }
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Consultation fee (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={kForm.fee}
-                    onChange={(e) => setKForm((p) => ({ ...p, fee: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Tokens per session
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={kForm.max}
-                    onChange={(e) => setKForm((p) => ({ ...p, max: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Morning timing
-                  </label>
-                  <input
-                    type="text"
-                    value={kForm.morning}
-                    onChange={(e) => setKForm((p) => ({ ...p, morning: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Afternoon timing (optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 1:30 PM – 4:30 PM"
-                    value={kForm.afternoon}
-                    onChange={(e) => setKForm((p) => ({ ...p, afternoon: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm tabular-nums text-[#12292b] placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Evening timing
-                  </label>
-                  <input
-                    type="text"
-                    value={kForm.evening}
-                    onChange={(e) => setKForm((p) => ({ ...p, evening: e.target.value }))}
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div className="sm:col-span-2 lg:col-span-3">
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                      Working days *
-                    </label>
-                    <span className="text-[11px] font-semibold text-[#0a5c5c] dark:text-[#5ccbc6]">
-                      {formatWorkingDays(kForm.workingDays)}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {WEEKDAY_LABELS.map(({ day, short, label }) => {
-                      const active = kForm.workingDays.includes(day);
-                      return (
-                        <button
-                          key={day}
-                          type="button"
-                          aria-pressed={active}
-                          aria-label={label}
-                          onClick={() => {
-                            setKForm((p) => {
-                              const exists = p.workingDays.includes(day);
-                              if (exists && p.workingDays.length === 1) {
-                                return p;
-                              }
-                              const next = exists
-                                ? p.workingDays.filter((d) => d !== day)
-                                : [...p.workingDays, day];
-                              return { ...p, workingDays: normalizeWorkingDays(next) };
-                            });
-                          }}
-                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                            active
-                              ? 'border-[#0f7b7b] bg-[#0f7b7b] text-white dark:border-[#2fa59f] dark:bg-[#2fa59f] dark:text-[#081213]'
-                              : 'border-[#d6e4e4] bg-[#f7fbfb] text-[#566d6f] hover:border-[#0f7b7b]/50 hover:text-[#0f7b7b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#8ea8aa]'
-                          }`}
-                        >
-                          {short}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#dbe6e6] bg-[#f7fbfb] p-4 dark:border-[#24393b] dark:bg-[#0e1718]">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-bold text-[#12292b] dark:text-[#e6f1f1]">
-                        Additional doctors in this clinic (optional)
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
-                        Add extra doctors who share this clinic. Each doctor gets their own separate token queue.
-                      </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[#12292b] dark:text-[#e6f1f1]">
+                      Doctor photo (optional)
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setKForm((p) =>
-                          p.extraDoctors.length >= 19
-                            ? p
-                            : {
-                                ...p,
-                                extraDoctors: [
-                                  ...p.extraDoctors,
-                                  { id: `d${uid().toLowerCase()}`, name: '', spec: '' },
-                                ],
-                              }
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#0f7b7b] px-3 py-1.5 text-xs font-semibold text-[#0f7b7b] hover:bg-[#e6f4f3] dark:border-[#3cb6b0] dark:text-[#5ccbc6] dark:hover:bg-[#173638]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add doctor
-                    </button>
-                  </div>
-                  {kForm.extraDoctors.length === 0 ? (
-                    <p className="text-xs text-[#566d6f] dark:text-[#8ea8aa]">
-                      Optional — leave empty for a single-doctor clinic.
+                    <p className="mt-0.5 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
+                      Upload any portrait photo (JPG, PNG, WebP). Shown on the clinic directory and booking page.
+                      {kForm.doctorImageInfo ? ` (${kForm.doctorImageInfo})` : ''}
                     </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {kForm.extraDoctors.map((docItem, idx) => (
-                        <div
-                          key={docItem.id}
-                          className="grid items-center gap-2 sm:grid-cols-[1fr_1fr_auto]"
-                        >
-                          <input
-                            type="text"
-                            placeholder={`Doctor ${idx + 2} name`}
-                            value={docItem.name}
-                            onChange={(e) =>
-                              setKForm((p) => ({
-                                ...p,
-                                extraDoctors: p.extraDoctors.map((x) =>
-                                  x.id === docItem.id ? { ...x, name: e.target.value } : x
-                                ),
-                              }))
-                            }
-                            className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Speciality"
-                            value={docItem.spec}
-                            onChange={(e) =>
-                              setKForm((p) => ({
-                                ...p,
-                                extraDoctors: p.extraDoctors.map((x) =>
-                                  x.id === docItem.id ? { ...x, spec: e.target.value } : x
-                                ),
-                              }))
-                            }
-                            className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setKForm((p) => ({
-                                ...p,
-                                extraDoctors: p.extraDoctors.filter((x) => x.id !== docItem.id),
-                              }))
-                            }
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#c0392b]/50 text-[#c0392b] hover:bg-[#c0392b]/10 dark:text-[#ef7a6f]"
-                            aria-label={`Remove doctor ${idx + 2}`}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Repeat token tenure (working days)
-                  </label>
+                  </div>
                   <input
-                    type="number"
-                    min={0}
-                    max={365}
-                    value={kForm.repeatDays}
-                    onChange={(e) => setKForm((p) => ({ ...p, repeatDays: e.target.value }))}
-                    placeholder="0 = disabled"
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
+                    ref={doctorPhotoRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) handleDoctorPhotoFile(file);
+                    }}
                   />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={photoBusy}
+                      onClick={() => doctorPhotoRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#0f7b7b] px-3 py-1.5 text-xs font-semibold text-[#0f7b7b] hover:bg-[#e6f4f3] disabled:opacity-60 dark:border-[#3cb6b0] dark:text-[#5ccbc6] dark:hover:bg-[#173638]"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {photoBusy
+                        ? 'Optimizing…'
+                        : kForm.doctorImage
+                          ? 'Change photo'
+                          : 'Upload photo'}
+                    </button>
+                    {kForm.doctorImage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setKForm((p) => ({ ...p, doctorImage: '', doctorImageInfo: '' }))
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#c0392b]/50 px-2.5 py-1.5 text-xs font-semibold text-[#c0392b] hover:bg-[#c0392b]/10 dark:text-[#ef7a6f]"
+                        title="Remove doctor photo"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
-                    Repeat token fee (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100000}
-                    value={kForm.repeatFee}
-                    onChange={(e) => setKForm((p) => ({ ...p, repeatFee: e.target.value }))}
-                    placeholder="0 for free"
-                    className="w-full rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#0e1718] dark:text-[#e6f1f1]"
-                  />
-                </div>
-                <div className="sm:col-span-2 lg:col-span-3">
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[#0a5c5c] dark:text-[#5ccbc6]">
-                    <QrCode className="h-3.5 w-3.5" />
-                    Doctor / Clinic UPI ID for patient token payments (optional)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={100}
-                    value={kForm.upiId}
-                    onChange={(e) => setKForm((p) => ({ ...p, upiId: e.target.value }))}
-                    placeholder="e.g. drsharma@okaxis or 9800000001@ybl"
-                    className="w-full rounded-lg border border-[#b8dbd9] bg-[#f4fbfa] px-3 py-2 font-mono text-sm text-[#12292b] placeholder:text-[#8aa0a2] dark:border-[#264b4e] dark:bg-[#0d1f21] dark:text-[#e6f1f1]"
-                  />
-                  <p className="mt-1 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
-                    Patients booking tokens for this doctor can pay directly to this UPI ID via QR code or UPI app. Leave blank for pay-at-counter only.
-                  </p>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Primary doctor name
+                    </label>
+                    <input
+                      type="text"
+                      value={kForm.doctor}
+                      onChange={(e) => setKForm((p) => ({ ...p, doctor: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Speciality
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Pediatrician (MBBS, DCH)"
+                      value={kForm.spec}
+                      onChange={(e) => setKForm((p) => ({ ...p, spec: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Consultation fee (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={kForm.fee}
+                      onChange={(e) => setKForm((p) => ({ ...p, fee: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Tokens per session
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={kForm.max}
+                      onChange={(e) => setKForm((p) => ({ ...p, max: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Morning timing
+                    </label>
+                    <input
+                      type="text"
+                      value={kForm.morning}
+                      onChange={(e) => setKForm((p) => ({ ...p, morning: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Afternoon timing (optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 1:30 PM – 4:30 PM"
+                      value={kForm.afternoon}
+                      onChange={(e) => setKForm((p) => ({ ...p, afternoon: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm tabular-nums text-[#12292b] placeholder:text-[#8aa0a2] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Evening timing
+                    </label>
+                    <input
+                      type="text"
+                      value={kForm.evening}
+                      onChange={(e) => setKForm((p) => ({ ...p, evening: e.target.value }))}
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Repeat token tenure (working days)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={365}
+                      value={kForm.repeatDays}
+                      onChange={(e) => setKForm((p) => ({ ...p, repeatDays: e.target.value }))}
+                      placeholder="0 = disabled"
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#566d6f] dark:text-[#8ea8aa]">
+                      Repeat token fee (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={kForm.repeatFee}
+                      onChange={(e) => setKForm((p) => ({ ...p, repeatFee: e.target.value }))}
+                      placeholder="0 for free"
+                      className="w-full rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 font-mono text-sm tabular-nums text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[#0a5c5c] dark:text-[#5ccbc6]">
+                      <QrCode className="h-3.5 w-3.5" />
+                      Doctor / Clinic UPI ID for patient token payments (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={kForm.upiId}
+                      onChange={(e) => setKForm((p) => ({ ...p, upiId: e.target.value }))}
+                      placeholder="e.g. drsharma@okaxis or 9800000001@ybl"
+                      className="w-full rounded-lg border border-[#b8dbd9] bg-white px-3 py-2 font-mono text-sm text-[#12292b] placeholder:text-[#8aa0a2] dark:border-[#264b4e] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                    />
+                    <p className="mt-1 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                      Patients booking tokens for this doctor can pay directly to this UPI ID via QR code or UPI app. Leave blank for pay-at-counter only.
+                    </p>
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <AdditionalDoctorsEditor
+                      doctors={kForm.extraDoctors}
+                      onChange={(next) => setKForm((p) => ({ ...p, extraDoctors: next }))}
+                      onToast={onToast}
+                    />
+                  </div>
                 </div>
               </div>
+              )}
 
-              {/* Subscription pricing & tenure section */}
-              <div className="rounded-xl border border-[#dbe6e6] bg-[#f7fbfb] p-4 dark:border-[#24393b] dark:bg-[#0e1718]">
-                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#12292b] dark:text-[#e6f1f1]">
-                    Subscription price &amp; tenure
-                  </h3>
+              {/* Step 3: Subscription pricing & tenure section (new clinic only) */}
+              {!editingClinicId && (
+                <div className="rounded-xl border border-[#dbe6e6] bg-[#f7fbfb] p-4 dark:border-[#24393b] dark:bg-[#0e1718]">
+                  <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                      3. Subscription price &amp; tenure
+                    </h3>
                   <span className="font-mono text-xs font-semibold text-[#0a5c5c] tabular-nums dark:text-[#5ccbc6]">
                     {addPreview.planName} · {inr(addPreview.price)} · valid till {fmtDate(addPreview.to)}
                   </span>
@@ -1071,16 +1237,35 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                       <option>Cash</option>
                     </select>
                   </div>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <button
-                type="submit"
-                disabled={busy || photoBusy}
-                className="rounded-lg bg-[#0f7b7b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0a5c5c] disabled:opacity-60 dark:bg-[#2fa59f] dark:text-[#081213]"
-              >
-                {busy ? 'Adding…' : 'Add clinic'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={busy || photoBusy}
+                  className="rounded-lg bg-[#0f7b7b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0a5c5c] disabled:opacity-60 dark:bg-[#2fa59f] dark:text-[#081213]"
+                >
+                  {editingClinicId
+                    ? busy
+                      ? 'Saving…'
+                      : 'Save changes'
+                    : busy
+                      ? 'Adding…'
+                      : 'Add clinic'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetClinicForm();
+                    setAddFormOpen(false);
+                  }}
+                  className="rounded-lg border border-[#d6e4e4] px-4 py-2.5 text-sm font-semibold text-[#395254] hover:bg-[#eef5f5] dark:border-[#294043] dark:text-[#b6cbcd]"
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           </section>
         )}
@@ -1479,16 +1664,44 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
             >
               <div>
                 <div className="flex items-start gap-3">
-                  <DoctorAvatar name={c.doctor} image={c.doctorImage} sizeClass="h-12 w-12" />
+                  <DoctorAvatar
+                    name={c.doctor || c.doctors?.[0]?.name || c.name}
+                    image={c.doctorImage || c.doctors?.[0]?.doctorImage}
+                    sizeClass="h-12 w-12"
+                  />
                   <div className="min-w-0">
                     <h2 className="truncate text-lg font-bold text-[#12292b] dark:text-[#e6f1f1]">
                       {c.name}
                     </h2>
                     <p className="mt-0.5 text-sm font-medium text-[#395254] dark:text-[#b6cbcd]">
-                      {c.doctor}
+                      {c.doctor ? (
+                        <>
+                          {c.doctor}
+                          {c.doctors && c.doctors.length > 0 && (
+                            <span className="ml-1.5 text-xs font-semibold text-[#0f7b7b] dark:text-[#5ccbc6]">
+                              + {c.doctors.length} more
+                            </span>
+                          )}
+                        </>
+                      ) : c.doctors && c.doctors.length > 0 ? (
+                        <>
+                          {c.doctors[0].name}
+                          {c.doctors.length > 1 && (
+                            <span className="ml-1.5 text-xs font-semibold text-[#0f7b7b] dark:text-[#5ccbc6]">
+                              + {c.doctors.length - 1} more
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-xs text-[#6d8587] dark:text-[#8ea8aa]">
+                          Doctors coming soon
+                        </span>
+                      )}
                     </p>
-                    {c.spec && (
-                      <p className="text-xs text-[#566d6f] dark:text-[#8ea8aa]">{c.spec}</p>
+                    {(c.spec || (!c.doctor && c.doctors?.[0]?.spec)) && (
+                      <p className="text-xs text-[#566d6f] dark:text-[#8ea8aa]">
+                        {c.spec || c.doctors?.[0]?.spec}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1536,7 +1749,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
 
               <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#edf3f3] pt-3.5 dark:border-[#1e3133]">
                 <span className="font-mono text-sm font-bold text-[#0a5c5c] tabular-nums dark:text-[#5ccbc6]">
-                  Fee {inr(c.fee)}
+                  {c.doctor || (c.doctors && c.doctors.length > 0) ? `Fee ${inr(c.fee)}` : 'Doctors pending'}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -1548,10 +1761,11 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={!c.doctor && (!c.doctors || c.doctors.length === 0)}
                     onClick={() => onBookClinic(c.id)}
-                    className="btn-3d-teal rounded-xl px-3.5 py-1.5 text-xs font-semibold"
+                    className="btn-3d-teal rounded-xl px-3.5 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {t('bookToken')}
+                    {c.doctor || (c.doctors && c.doctors.length > 0) ? t('bookToken') : 'No doctors yet'}
                   </button>
                 </div>
               </div>

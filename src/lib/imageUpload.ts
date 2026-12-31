@@ -132,7 +132,10 @@ const MAX_DOCTOR_BYTES = 220_000;
  * Validates and resizes a doctor portrait image so clinic directory documents
  * remain fast to load (target <= 220 KB, max 480px dimension).
  */
-export async function compressDoctorPhoto(file: File): Promise<CompressedImageResult> {
+export async function compressDoctorPhoto(
+  file: File,
+  opts?: { maxDim?: number; maxBytes?: number }
+): Promise<CompressedImageResult> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Please select a valid image file (JPG, PNG, WebP, or GIF).');
   }
@@ -148,8 +151,12 @@ export async function compressDoctorPhoto(file: File): Promise<CompressedImageRe
     throw new Error('Your browser could not process this image.');
   }
 
-  const maxDims = [480, 380, 300, 240];
-  const qualities = [0.84, 0.74, 0.64, 0.54];
+  const targetMaxBytes = opts?.maxBytes ?? MAX_DOCTOR_BYTES;
+  const targetMaxLength = Math.round(targetMaxBytes * 1.42);
+  const topDim = opts?.maxDim ?? 480;
+  const maxDims = [topDim, Math.round(topDim * 0.8), Math.round(topDim * 0.62), Math.round(topDim * 0.48)]
+    .map((n) => Math.max(120, n));
+  const qualities = [0.82, 0.72, 0.6, 0.48, 0.38];
   const formats = ['image/webp', 'image/jpeg'];
 
   for (const maxDim of maxDims) {
@@ -170,7 +177,7 @@ export async function compressDoctorPhoto(file: File): Promise<CompressedImageRe
         const out = canvas.toDataURL(mime, q);
         if (!out.startsWith(`data:${mime}`)) continue;
         const bytes = estimateDataUrlBytes(out);
-        if (bytes <= MAX_DOCTOR_BYTES && out.length <= 310_000) {
+        if (bytes <= targetMaxBytes && out.length <= targetMaxLength) {
           return {
             dataUrl: out,
             mimeType: mime,

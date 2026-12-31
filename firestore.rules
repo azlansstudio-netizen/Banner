@@ -70,7 +70,7 @@ service cloud.firestore {
     }
 
     function isValidRole(r) {
-      return r == 'doctor' || r == 'cashier' || r == 'rec1' || r == 'rec2' || r == 'rec3';
+      return r == 'clinic_admin' || r == 'doctor' || r == 'cashier' || r == 'rec1' || r == 'rec2' || r == 'rec3';
     }
 
     function isValidTokenStatus(s) {
@@ -97,18 +97,28 @@ service cloud.firestore {
       return isAuthedAccount() && clinicExists(clinicId) ? staffRoleInClinicData(clinicDoc(clinicId)) : '';
     }
 
+    function isClinicAdminRole(cData) {
+      let r = staffRoleInClinicData(cData);
+      return r == 'clinic_admin' || (r == 'doctor' && userEmail() == cData.ownerEmail.lower());
+    }
+
+    function isClinicManager(clinicId) {
+      return isAuthedAccount() && clinicExists(clinicId) && isClinicAdminRole(clinicDoc(clinicId));
+    }
+
     function isClinicDoctor(clinicId) {
-      return staffRole(clinicId) == 'doctor';
+      let r = staffRole(clinicId);
+      return r == 'doctor' || r == 'clinic_admin';
     }
 
     function isClinicQueueStaff(clinicId) {
       let r = staffRole(clinicId);
-      return r == 'doctor' || r == 'rec1' || r == 'rec2' || r == 'rec3';
+      return r == 'clinic_admin' || r == 'doctor' || r == 'rec1' || r == 'rec2' || r == 'rec3';
     }
 
     function isClinicCashierOrDoctor(clinicId) {
       let r = staffRole(clinicId);
-      return r == 'doctor' || r == 'cashier';
+      return r == 'clinic_admin' || r == 'doctor' || r == 'cashier';
     }
 
     function isClinicStaff(clinicId) {
@@ -174,7 +184,7 @@ service cloud.firestore {
           'ownerEmail', 'staffRoles', 'upiId', 'doctorImage', 'doctors', 'holidays', 'repeatDays', 'repeatFee', 'lastRenewRef', 'createdAt', 'updatedAt'
         ]) &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
-        d.doctor is string && d.doctor.size() >= 1 && d.doctor.size() <= 120 &&
+        d.doctor is string && d.doctor.size() <= 120 &&
         d.spec is string && d.spec.size() <= 160 &&
         d.city is string && d.city.size() <= 80 &&
         d.address is string && d.address.size() <= 240 &&
@@ -672,14 +682,14 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
-            staffRoleInClinicData(existing()) == 'doctor' &&
+            isClinicAdminRole(existing()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'doctor', 'spec', 'city', 'address', 'phone',
               'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays', 'upiId', 'staffRoles', 'doctorImage', 'doctors', 'holidays', 'repeatDays', 'repeatFee', 'updatedAt'
             ])
           ) ||
           (
-            staffRoleInClinicData(existing()) == 'doctor' &&
+            isClinicAdminRole(existing()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'subPlan', 'subExpires', 'subSuspended', 'lastRenewRef', 'updatedAt'
             ]) &&
@@ -773,17 +783,17 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           (
             isAdmin() ||
-            isClinicDoctor(clinicId) ||
+            isClinicManager(clinicId) ||
             (
               isClinicQueueStaff(clinicId) &&
               incoming().qty <= existing().qty &&
               incoming().diff(existing()).affectedKeys().hasOnly(['qty', 'updatedAt'])
             )
           );
-        allow delete: if isAuthedAccount() && isValidId(clinicId) && isValidId(stockId) && (isAdmin() || isClinicDoctor(clinicId));
+        allow delete: if isAuthedAccount() && isValidId(clinicId) && isValidId(stockId) && (isAdmin() || isClinicManager(clinicId));
       }
 
-      // Clinic Staff Display Directory
+      // Clinic Staff Display Directory (private — only App Admin & clinic staff; administrator name hidden from patients)
       match /staff/{staffId} {
         allow get: if isSignedIn() && isValidId(clinicId) && isValidId(staffId) && (isAdmin() || isClinicStaff(clinicId));
         allow list: if isSignedIn() && isValidId(clinicId) && (isAdmin() || isClinicStaff(clinicId));
@@ -791,14 +801,14 @@ service cloud.firestore {
           isValidStaffMember(incoming()) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || isClinicDoctor(clinicId));
+          (isAdmin() || isClinicManager(clinicId));
         allow update: if isAuthedAccount() && isValidId(clinicId) && isValidId(staffId) &&
           isValidStaffMember(incoming()) &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'updatedAt']) &&
-          (isAdmin() || isClinicDoctor(clinicId));
-        allow delete: if isAuthedAccount() && isValidId(clinicId) && isValidId(staffId) && (isAdmin() || isClinicDoctor(clinicId));
+          (isAdmin() || isClinicManager(clinicId));
+        allow delete: if isAuthedAccount() && isValidId(clinicId) && isValidId(staffId) && (isAdmin() || isClinicManager(clinicId));
       }
 
       // Clinic Pre-recorded Lab Test Presets (e.g. Sugar Test, WBC)
@@ -1023,7 +1033,7 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
-            isClinicDoctor(incoming().clinicId) &&
+            isClinicManager(incoming().clinicId) &&
             isValidClinicPresetPlan(incoming().plan, incoming().amount) &&
             incoming().ref.matches('^[A-Z0-9\\-_]{6,45}$') &&
             subId == 'upi_' + incoming().ref &&
@@ -1304,7 +1314,7 @@ service cloud.firestore {
               (
                 incoming().targetType == 'clinic' &&
                 clinicExists(incoming().targetId) &&
-                isClinicDoctor(incoming().targetId) &&
+                isClinicManager(incoming().targetId) &&
                 isValidClinicPresetRequest(incoming()) &&
                 getAfter(/databases/$(database)/documents/clinics/$(incoming().targetId)).data.lastRenewRef == reqId &&
                 existsAfter(/databases/$(database)/documents/subs/$(reqId))

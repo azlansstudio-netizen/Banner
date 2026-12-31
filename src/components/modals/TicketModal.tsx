@@ -1,7 +1,7 @@
 import React from 'react';
 import { Copy, Printer } from 'lucide-react';
 import { ClinicDatabase, SESS_NAME, TokenBooking } from '../../types';
-import { fmtDate, getClinic } from '../../lib/storage';
+import { fmtDate, getClinic, getClinicDoctors, getDoctorTimings, normalizeDoctorKey } from '../../lib/storage';
 import { Modal } from '../ui/Modal';
 import { PaymentStatusText } from '../ui/StatusText';
 
@@ -114,7 +114,13 @@ export const TicketModal: React.FC<TicketModalProps> = ({
           {token.name}
         </div>
         <div className="mt-1 text-sm text-[#395254] tabular-nums dark:text-[#b6cbcd]">
-          {fmtDate(token.date)} · {SESS_NAME[token.session]} ({clinic[token.session]})
+          {fmtDate(token.date)} · {SESS_NAME[token.session]} (
+          {(() => {
+            const dk = normalizeDoctorKey(token.doctorId);
+            const matched = getClinicDoctors(clinic).find((d) => normalizeDoctorKey(d.id) === dk) || null;
+            return getDoctorTimings(clinic, matched)[token.session] || clinic[token.session] || '—';
+          })()}
+          )
         </div>
         <div className="mt-1 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
           {token.doctorName || clinic.doctor} · {clinic.name}

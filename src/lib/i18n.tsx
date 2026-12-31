@@ -18,7 +18,6 @@ const EN = {
   outShort: 'Out',
   privacyPolicy: 'Privacy policy',
   footerTagline: 'DVG Doctors Appointment · OPD Queue & Lab Reports',
-  footerSynced: 'Synced live with Cloud Firestore',
   taglineSubtitle: 'Your Health Our Priority',
   footerPillars: 'Safe · Secure · Smart',
 
@@ -268,7 +267,6 @@ const KN: Record<TranslationKey, string> = {
   outShort: 'ಹೊರಗೆ',
   privacyPolicy: 'ಗೌಪ್ಯತಾ ನೀತಿ',
   footerTagline: 'DVG ಡಾಕ್ಟರ್ಸ್ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ · OPD ಸರತಿ & ಲ್ಯಾಬ್ ವರದಿಗಳು',
-  footerSynced: 'ಕ್ಲೌಡ್ ಫೈರ್‌ಸ್ಟೋರ್‌ನಲ್ಲಿ ಲೈವ್ ಸಿಂಕ್ ಆಗಿದೆ',
   taglineSubtitle: 'ನಿಮ್ಮ ಆರೋಗ್ಯ ನಮ್ಮ ಆದ್ಯತೆ',
   footerPillars: 'ಸುರಕ್ಷಿತ · ಭದ್ರ · ಸ್ಮಾರ್ಟ್',
 

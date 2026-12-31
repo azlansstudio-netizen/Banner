@@ -15,7 +15,6 @@ import {
   ROLE_NAME,
   StaffMember,
   StaffRole,
-  StockItem,
   tabsForRole,
   TokenBooking,
 } from '../types';
@@ -37,13 +36,10 @@ import {
 } from '../lib/firebase';
 import {
   addStaffMemberCloud,
-  addStockItemCloud,
   bookTokenTransaction,
   buildCancelledNosMap,
   CloudClinic,
   computeEffectiveTokenNo,
-  deleteStockItemCloud,
-  loadStarterStockCloud,
   mapClinicLabTestDoc,
   mapLabOrderDoc,
   mapRecordDoc,
@@ -56,7 +52,6 @@ import {
   saveConsultationRecordCloud,
   updateClinicHolidays,
   updateClinicSettings,
-  updateStockItemCloud,
   updateTokenStatusCloud,
 } from '../lib/firestoreApi';
 import type { RecordDraftContext } from './modals/RecordFormModal';
@@ -70,7 +65,6 @@ const PatientsTab = lazy(() =>
 const HistoryTab = lazy(() =>
   import('./doctor/PatientsAndHistoryTabs').then((m) => ({ default: m.HistoryTab }))
 );
-const StockTab = lazy(() => import('./doctor/StockTab').then((m) => ({ default: m.StockTab })));
 const PaymentsTab = lazy(() =>
   import('./doctor/PaymentsTab').then((m) => ({ default: m.PaymentsTab }))
 );
@@ -149,7 +143,6 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
 
   const [clinicTokens, setClinicTokens] = useState<TokenBooking[]>([]);
   const [clinicRecords, setClinicRecords] = useState<ConsultationRecord[]>([]);
-  const [clinicStock, setClinicStock] = useState<StockItem[]>([]);
   const [clinicStaff, setClinicStaff] = useState<StaffMember[]>([]);
   const [clinicLabTests, setClinicLabTests] = useState<ClinicLabTest[]>([]);
   const [clinicLabOrders, setClinicLabOrders] = useState<LabTestOrder[]>([]);
@@ -179,10 +172,20 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
   const effectiveRole: StaffRole = useMemo(() => {
     if (!activeClinic || !user) return 'rec1';
     if (activeClinic.staffRoles?.[userEmail]) return activeClinic.staffRoles[userEmail];
-    if (isAdmin) return 'doctor';
+    if (isAdmin) return 'clinic_admin';
     return 'rec1';
   }, [activeClinic, user, userEmail, isAdmin]);
 
+  const isClinicAdmin = Boolean(
+    activeClinic &&
+      user &&
+      (isAdmin ||
+        effectiveRole === 'clinic_admin' ||
+        (effectiveRole === 'doctor' &&
+          (activeClinic.ownerEmail || '').toLowerCase() === userEmail))
+  );
+
+  const isClinicalLead = isClinicAdmin || effectiveRole === 'doctor';
   const isQueueStaff = effectiveRole !== 'cashier';
 
   // Live Firestore subscriptions scoped strictly to active clinic
@@ -190,7 +193,6 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
     if (!user || !activeClinic) {
       setClinicTokens([]);
       setClinicRecords([]);
-      setClinicStock([]);
       setClinicStaff([]);
       return;
     }
@@ -202,25 +204,6 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
         setClinicTokens(snap.docs.map((d) => mapTokenDoc(d.id, d.data() as Record<string, unknown>)));
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'tokens')
-    );
-
-    const unsubStock = onSnapshot(
-      query(collection(firestoreDb, `clinics/${cId}/stock`), limit(200)),
-      (snap) => {
-        setClinicStock(
-          snap.docs.map((d) => {
-            const x = d.data();
-            return {
-              id: d.id,
-              name: String(x.name || ''),
-              unit: String(x.unit || 'units'),
-              qty: Number(x.qty || 0),
-              low: Number(x.low || 0),
-            };
-          })
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, `clinics/${cId}/stock`)
     );
 
     const unsubStaff = onSnapshot(
@@ -288,7 +271,6 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
 
     return () => {
       unsubTokens();
-      unsubStock();
       unsubStaff();
       unsubRecords();
       unsubLabTests();
@@ -301,7 +283,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
       <section className="card-3d mx-auto max-w-md rounded-2xl p-6 sm:p-7">
         <h1 className="text-xl font-bold text-[#12292b] dark:text-[#e6f1f1]">Staff panel</h1>
         <p className="mt-1.5 text-sm text-[#566d6f] dark:text-[#8ea8aa]">
-          Sign in with your clinic mobile number and password to manage the live queue, consultations, medicine stock, staff, or payments.
+          Sign in with your clinic mobile number and password to manage the live queue, consultations, doctors, staff, or payments.
         </p>
         <button
           type="button"
@@ -322,7 +304,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
             No staff access found for {authEmailToDisplay(user.email)}
           </h1>
           <p className="mt-2 text-sm text-[#566d6f] dark:text-[#8ea8aa]">
-            Ask your clinic doctor or the App Admin to add your mobile number to a clinic's staff list.
+            Ask your clinic administrator or the App Admin to add your mobile number to a clinic's staff list.
           </p>
           <button
             type="button"
@@ -337,7 +319,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
     );
   }
 
-  const canRenewViaUpi = isAdmin || effectiveRole === 'doctor';
+  const canRenewViaUpi = isClinicAdmin;
   const renewModalNode =
     renewOpen && canRenewViaUpi ? (
       <Suspense fallback={null}>
@@ -416,7 +398,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
 
   const enrichedClinic: CloudClinic = {
     ...activeClinic,
-    stock: clinicStock,
+    stock: [],
     staff: clinicStaff,
   };
 
@@ -435,57 +417,12 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
       role: effectiveRole,
     };
 
-  const allowedTabs = tabsForRole(effectiveRole);
+  const allowedTabs = tabsForRole(effectiveRole, isClinicAdmin);
   const activeTab: DoctorTab = allowedTabs.some(([id]) => id === dtab) ? dtab : allowedTabs[0][0];
   const left = daysLeft(activeClinic);
   const tiedLabsForClinic = labs.filter(
     (l) => isLabActive(l) && l.tiedClinicIds.includes(activeClinic.id)
   );
-
-  const handleUpdateStockAdapter = async (nextStock: StockItem[]) => {
-    // Diff against current clinicStock to invoke minimal Firestore writes
-    const currentById = new Map(clinicStock.map((s) => [s.id, s]));
-    const nextById = new Map(nextStock.map((s) => [s.id, s]));
-
-    try {
-      // Load starter batch case
-      const added = nextStock.filter((s) => !currentById.has(s.id));
-      if (added.length > 1) {
-        await loadStarterStockCloud(
-          activeClinic.id,
-          new Set(clinicStock.map((s) => s.name.toLowerCase()))
-        );
-        return;
-      }
-      for (const item of added) {
-        await addStockItemCloud(activeClinic.id, item);
-      }
-      for (const item of clinicStock) {
-        if (!nextById.has(item.id)) {
-          await deleteStockItemCloud(activeClinic.id, item.id);
-        }
-      }
-      for (const item of nextStock) {
-        const prev = currentById.get(item.id);
-        if (
-          prev &&
-          (prev.name !== item.name ||
-            prev.unit !== item.unit ||
-            prev.qty !== item.qty ||
-            prev.low !== item.low)
-        ) {
-          await updateStockItemCloud(activeClinic.id, item.id, {
-            name: item.name,
-            unit: item.unit,
-            qty: item.qty,
-            low: item.low,
-          });
-        }
-      }
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Stock update failed');
-    }
-  };
 
   return (
     <div className="space-y-4">
@@ -682,7 +619,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
             }
           }}
           onSendLabTest={
-            effectiveRole === 'doctor' && tiedLabsForClinic.length > 0
+            isClinicalLead && tiedLabsForClinic.length > 0
               ? (t) =>
                   setSendLabContext({
                     patient: {
@@ -705,7 +642,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
           clinic={enrichedClinic}
           onAddRecord={(draft) => setRecordDraft(draft)}
           onSendLabTest={
-            effectiveRole === 'doctor' && tiedLabsForClinic.length > 0
+            isClinicalLead && tiedLabsForClinic.length > 0
               ? (p) => {
                   const matched = clinicTokens.find((t) => t.phone === p.phone && t.ownerUid);
                   setSendLabContext({
@@ -732,15 +669,6 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
         />
       )}
 
-      {activeTab === 'stock' && (
-        <StockTab
-          clinic={enrichedClinic}
-          staff={currentStaffMember}
-          onUpdateStock={handleUpdateStockAdapter}
-          onToast={onToast}
-        />
-      )}
-
       {activeTab === 'pay' && (
         <PaymentsTab
           db={hydratedDb}
@@ -751,7 +679,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
         />
       )}
 
-      {activeTab === 'labs' && effectiveRole === 'doctor' && (
+      {activeTab === 'labs' && isClinicalLead && (
         <TiedLabsTab
           clinicId={activeClinic.id}
           labs={labs}
@@ -762,7 +690,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
         />
       )}
 
-      {activeTab === 'staff' && effectiveRole === 'doctor' && (
+      {activeTab === 'staff' && isClinicAdmin && (
         <StaffTab
           clinic={enrichedClinic}
           currentStaff={currentStaffMember}
@@ -777,7 +705,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
         />
       )}
 
-      {activeTab === 'holidays' && effectiveRole === 'doctor' && (
+      {activeTab === 'holidays' && isClinicAdmin && (
         <HolidaysTab
           clinic={enrichedClinic}
           onSaveHolidays={async (holidays) => {
@@ -787,12 +715,40 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
         />
       )}
 
-      {activeTab === 'set' && effectiveRole === 'doctor' && (
+      {activeTab === 'set' && isClinicAdmin && (
         <SettingsTab
           db={hydratedDb}
           clinic={enrichedClinic}
-          onUpdateClinic={async (patch) => {
-            await updateClinicSettings(activeClinic.id, patch);
+          onUpdateClinic={async ({ doctorLogins, ...clinicPatch }) => {
+            await updateClinicSettings(activeClinic.id, clinicPatch);
+            if (doctorLogins && doctorLogins.length > 0) {
+              const runningRoles: Record<string, StaffRole> = {
+                ...(enrichedClinic.staffRoles || {}),
+              };
+              for (const login of doctorLogins) {
+                const emailLower = login.authEmail.trim().toLowerCase();
+                if (runningRoles[emailLower] === 'clinic_admin') {
+                  throw new Error(
+                    `${authEmailToDisplay(emailLower)} is already the Clinic Administrator. Use a separate mobile number for this doctor login.`
+                  );
+                }
+                await provisionStaffAuthAccount(login.authEmail, login.pin, login.name);
+                const alreadyExists =
+                  emailLower in runningRoles ||
+                  enrichedClinic.staff.some(
+                    (s) => (s.email || '').trim().toLowerCase() === emailLower
+                  );
+                if (!alreadyExists) {
+                  await addStaffMemberCloud(
+                    { ...enrichedClinic, staffRoles: runningRoles },
+                    login.name,
+                    emailLower,
+                    'doctor'
+                  );
+                  runningRoles[emailLower] = 'doctor';
+                }
+              }
+            }
           }}
           onToast={onToast}
         />
@@ -805,7 +761,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
             context={recordDraft}
             db={hydratedDb}
             staff={currentStaffMember}
-            canSendLabTest={effectiveRole === 'doctor' && tiedLabsForClinic.length > 0}
+            canSendLabTest={isClinicalLead && tiedLabsForClinic.length > 0}
             onClose={() => setRecordDraft(null)}
             onSave={async (record, deductMap, shortCount) => {
               const matchingToken = record.tokenId
@@ -824,7 +780,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
               try {
                 await saveConsultationRecordCloud(
                   { ...record, ownerUid: matchingToken?.ownerUid || '' },
-                  clinicStock,
+                  [],
                   deductMap,
                   slotMeta
                 );
@@ -856,7 +812,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
               try {
                 await saveConsultationRecordCloud(
                   { ...record, ownerUid: matchingToken?.ownerUid || '' },
-                  clinicStock,
+                  [],
                   deductMap,
                   slotMeta
                 );
@@ -931,7 +887,7 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
             token={refundTarget}
             clinic={enrichedClinic}
             staffName={currentStaffMember.name}
-            clinicRecords={effectiveRole === 'doctor' ? clinicRecords : undefined}
+            clinicRecords={isClinicalLead ? clinicRecords : undefined}
             onClose={() => setRefundTarget(null)}
             onConfirmRefund={async (payload) => {
               await processRefundCloud(payload);

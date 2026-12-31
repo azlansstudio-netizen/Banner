@@ -515,6 +515,12 @@ export function sanitizeClinicDoctors(
     if (img && img.length <= 320000) {
       entry.doctorImage = img;
     }
+    const morning = formatTime12Hour(String(d.morning || '')).slice(0, 60);
+    const afternoon = formatTime12Hour(String(d.afternoon || '')).slice(0, 60);
+    const evening = formatTime12Hour(String(d.evening || '')).slice(0, 60);
+    if (morning) entry.morning = morning;
+    if (afternoon) entry.afternoon = afternoon;
+    if (evening) entry.evening = evening;
     out.push(entry);
     if (out.length >= 20) break;
   }
@@ -523,19 +529,51 @@ export function sanitizeClinicDoctors(
 
 export function getClinicDoctors(clinic?: Clinic | null): ClinicDoctor[] {
   if (!clinic) return [];
-  const primary: ClinicDoctor = {
-    id: 'primary',
-    name: String(clinic.doctor || '').trim() || 'Doctor',
-    spec: String(clinic.spec || '').trim(),
-    doctorImage: clinic.doctorImage || '',
-  };
+  const primaryName = String(clinic.doctor || '').trim();
   const extras = sanitizeClinicDoctors(clinic.doctors).filter(
     (d) => d.id !== 'primary' && d.name.trim()
   );
-  if (extras.length === 0) {
-    return [primary];
+  if (!primaryName) {
+    return extras;
   }
+  const primary: ClinicDoctor = {
+    id: 'primary',
+    name: primaryName,
+    spec: String(clinic.spec || '').trim(),
+    doctorImage: clinic.doctorImage || '',
+    morning: formatTime12Hour(clinic.morning),
+    afternoon: formatTime12Hour(clinic.afternoon || ''),
+    evening: formatTime12Hour(clinic.evening),
+  };
   return [primary, ...extras];
+}
+
+export function hasCustomDoctorTimings(doctor?: ClinicDoctor | null): boolean {
+  if (!doctor || doctor.id === 'primary') return false;
+  return Boolean(
+    (doctor.morning || '').trim() ||
+      (doctor.afternoon || '').trim() ||
+      (doctor.evening || '').trim()
+  );
+}
+
+export function getDoctorTimings(
+  clinic?: Clinic | null,
+  doctor?: ClinicDoctor | null
+): { morning: string; afternoon: string; evening: string } {
+  if (!clinic) return { morning: '', afternoon: '', evening: '' };
+  if (doctor && doctor.id !== 'primary' && hasCustomDoctorTimings(doctor)) {
+    return {
+      morning: formatTime12Hour(doctor.morning || ''),
+      afternoon: formatTime12Hour(doctor.afternoon || ''),
+      evening: formatTime12Hour(doctor.evening || ''),
+    };
+  }
+  return {
+    morning: formatTime12Hour(clinic.morning),
+    afternoon: formatTime12Hour(clinic.afternoon || ''),
+    evening: formatTime12Hour(clinic.evening),
+  };
 }
 
 export function clinicSlotKey(
