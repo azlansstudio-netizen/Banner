@@ -23,7 +23,9 @@ import {
   clinicSlotKey,
   daysLeft,
   fmtDate,
+  getClinicDoctors,
   isClinicActive,
+  isDoctorOnDuty,
   isLabActive,
   today,
 } from '../lib/storage';
@@ -52,6 +54,7 @@ import {
   saveConsultationRecordCloud,
   updateClinicHolidays,
   updateClinicSettings,
+  updateDoctorDutyCloud,
   updateTokenStatusCloud,
 } from '../lib/firestoreApi';
 import type { RecordDraftContext } from './modals/RecordFormModal';
@@ -79,6 +82,9 @@ const SettingsTab = lazy(() =>
 );
 const TiedLabsTab = lazy(() =>
   import('./doctor/TiedLabsTab').then((m) => ({ default: m.TiedLabsTab }))
+);
+const RatingsTab = lazy(() =>
+  import('./doctor/RatingsTab').then((m) => ({ default: m.RatingsTab }))
 );
 const RecordFormModal = lazy(() =>
   import('./modals/RecordFormModal').then((m) => ({ default: m.RecordFormModal }))
@@ -153,6 +159,8 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
   const [unpaidTarget, setUnpaidTarget] = useState<TokenBooking | null>(null);
   const [refundTarget, setRefundTarget] = useState<TokenBooking | null>(null);
   const [renewOpen, setRenewOpen] = useState(false);
+  const [dutyBusy, setDutyBusy] = useState(false);
+  const [selectedDutyDoctorId, setSelectedDutyDoctorId] = useState<string>('');
 
   useEffect(() => {
     if (preselectedClinicId && accessibleClinics.some((c) => c.id === preselectedClinicId)) {
@@ -424,6 +432,46 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
     (l) => isLabActive(l) && l.tiedClinicIds.includes(activeClinic.id)
   );
 
+  const clinicDoctorsList = getClinicDoctors(enrichedClinic);
+  const matchedOwnDoctor = clinicDoctorsList.find(
+    (d) => d.name.trim().toLowerCase() === currentStaffMember.name.trim().toLowerCase()
+  );
+  const activeDutyDoctor =
+    (isClinicAdmin &&
+      selectedDutyDoctorId &&
+      clinicDoctorsList.find((d) => d.id === selectedDutyDoctorId)) ||
+    matchedOwnDoctor ||
+    clinicDoctorsList[0] ||
+    null;
+  const activeDoctorDutyOn = activeDutyDoctor
+    ? isDoctorOnDuty(enrichedClinic, activeDutyDoctor.id)
+    : false;
+  const showDutySelector =
+    isClinicalLead && clinicDoctorsList.length > 1 && (isClinicAdmin || !matchedOwnDoctor);
+
+  const handleToggleDuty = async () => {
+    if (!activeDutyDoctor || dutyBusy) return;
+    const nextOn = !activeDoctorDutyOn;
+    setDutyBusy(true);
+    try {
+      await updateDoctorDutyCloud(
+        activeClinic.id,
+        activeClinic.doctorDuty,
+        activeDutyDoctor.id,
+        nextOn
+      );
+      onToast(
+        nextOn
+          ? `Duty ON — patients now see ${activeDutyDoctor.name} is In clinic`
+          : `Duty OFF — patients now see ${activeDutyDoctor.name} is Out`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update duty status');
+    } finally {
+      setDutyBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dbe6e6] pb-3 dark:border-[#24393b]">
@@ -450,7 +498,49 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isClinicalLead && activeDutyDoctor && (
+            <div className="flex flex-wrap items-center gap-2">
+              {showDutySelector && (
+                <select
+                  aria-label="Select doctor for duty status"
+                  value={activeDutyDoctor.id}
+                  onChange={(e) => setSelectedDutyDoctorId(e.target.value)}
+                  className="max-w-[160px] rounded-lg border border-[#d6e4e4] bg-white px-2 py-1.5 text-xs font-semibold text-[#12292b] dark:border-[#294043] dark:bg-[#142224] dark:text-[#e6f1f1]"
+                >
+                  {clinicDoctorsList.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                disabled={dutyBusy}
+                onClick={handleToggleDuty}
+                aria-pressed={activeDoctorDutyOn}
+                className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-extrabold tracking-wide text-white shadow-sm transition-all active:scale-[0.98] disabled:opacity-60 ${
+                  activeDoctorDutyOn
+                    ? 'border-[#15803d] bg-[#16a34a] hover:bg-[#15803d] shadow-[0_4px_12px_-2px_rgba(22,163,74,0.45)]'
+                    : 'border-[#b91c1c] bg-[#dc2626] hover:bg-[#b91c1c] shadow-[0_4px_12px_-2px_rgba(220,38,38,0.45)]'
+                }`}
+                title={
+                  activeDoctorDutyOn
+                    ? 'Click to turn Duty Off (shows Doctor Out to patients)'
+                    : 'Click to turn Duty On (shows Doctor In to patients)'
+                }
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full bg-white ${
+                    activeDoctorDutyOn ? 'animate-pulse' : 'opacity-90'
+                  }`}
+                />
+                <span>{dutyBusy ? 'Updating…' : activeDoctorDutyOn ? 'Duty On' : 'Duty Off'}</span>
+              </button>
+            </div>
+          )}
           <span
             className={`text-xs font-medium tabular-nums ${
               left <= 7 ? 'text-[#b7791f] dark:text-[#e6b355]' : 'text-[#566d6f] dark:text-[#8ea8aa]'
@@ -688,6 +778,10 @@ export const DoctorPanel: React.FC<DoctorPanelProps> = ({
           onOpenSendLabTest={(labId) => setSendLabContext({ labId })}
           onToast={onToast}
         />
+      )}
+
+      {activeTab === 'ratings' && isClinicalLead && (
+        <RatingsTab clinic={enrichedClinic} onToast={onToast} />
       )}
 
       {activeTab === 'staff' && isClinicAdmin && (

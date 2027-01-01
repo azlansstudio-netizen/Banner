@@ -429,7 +429,20 @@ export const QueueTab: React.FC<QueueTabProps> = ({
                   <td className="py-3 pr-3 align-top">
                     <div className="font-semibold text-[#12292b] dark:text-[#e6f1f1]">{t.name}</div>
                     <div className="text-xs text-[#566d6f] tabular-nums dark:text-[#8ea8aa]">
-                      {t.age} y · {t.gender} · <span className="font-mono">{t.phone}</span>
+                      {Number(t.age) > 0 || t.phone ? (
+                        <>
+                          {Number(t.age) > 0 ? `${t.age} y` : ''}
+                          {Number(t.age) > 0 && t.gender ? ` · ${t.gender}` : Number(t.age) === 0 && t.gender && t.gender !== 'Other' ? t.gender : ''}
+                          {t.phone ? (
+                            <>
+                              {(Number(t.age) > 0 || (t.gender && t.gender !== 'Other')) ? ' · ' : ''}
+                              <span className="font-mono">{t.phone}</span>
+                            </>
+                          ) : null}
+                        </>
+                      ) : (
+                        'Quick booking'
+                      )}
                     </div>
                   </td>
                   <td className="py-3 pr-3 align-top text-[#395254] dark:text-[#b6cbcd]">

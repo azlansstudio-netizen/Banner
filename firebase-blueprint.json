@@ -24,6 +24,8 @@
         "staffRoles": { "type": "object", "description": "Bounded map of lowercase staff email to role (clinic_admin, doctor, cashier, rec1, rec2, rec3; max 25 entries). Clinic Administrator name is stored only in private /staff subcollection and never exposed to patients." },
         "upiId": { "type": "string", "maxLength": 100, "pattern": "^(|[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9.\\-]{2,64})$", "description": "Optional per-clinic/doctor UPI ID for online patient token bookings." },
         "doctors": { "type": "array", "description": "Optional list of additional doctors practicing in this clinic (max 20 entries; each has id, name, spec, and optional doctorImage, morning, afternoon, evening)." },
+        "doctorDuty": { "type": "object", "description": "Optional bounded map (max 25 entries) of doctor ID ('primary' or additional doctor id) to boolean indicating whether the doctor is currently on duty in the clinic (true = Doctor In, false = Doctor Out)." },
+        "bookingOption": { "type": "string", "enum": ["option1", "option2"], "description": "Immutable booking mode chosen only at clinic onboarding time. option1 = full patient details, option2 = patient name, mobile number, and timings only." },
         "lastRenewRef": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -351,6 +353,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["targetType", "targetId", "targetName", "planKey", "planName", "amount", "tenureValue", "tenureUnit", "upiId", "txnRef", "utr", "submittedByUid", "submittedByName", "status", "adminNote", "createdAt", "updatedAt"]
+    },
+    "ClinicDoctorRating": {
+      "title": "ClinicDoctorRating",
+      "description": "Anonymous tick-based clinic and doctor rating submitted once per completed consultation token with optional feedback text.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "doctorId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "doctorName": { "type": "string", "maxLength": 120 },
+        "tokenId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clinicTicks": { "type": "object", "description": "Map of clinic category key (cleanliness, waiting, staff, comfort) to 'good' | 'ok' | 'poor'." },
+        "doctorTicks": { "type": "object", "description": "Map of doctor category key (treatment, explanation, listening, prescription) to 'good' | 'ok' | 'poor'." },
+        "clinicScore": { "type": "number" },
+        "doctorScore": { "type": "number" },
+        "feedback": { "type": "string", "maxLength": 500 },
+        "visitDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "doctorId", "doctorName", "tokenId", "ownerUid", "clinicTicks", "doctorTicks", "clinicScore", "doctorScore", "feedback", "visitDate", "createdAt"]
     }
   },
   "firestore": {
@@ -425,6 +447,10 @@
     "/upiRequests/{reqId}": {
       "schema": { "$ref": "#/entities/UpiPaymentRequest" },
       "description": "Partner UPI UTR payment requests submitted by clinic doctors or lab managers for App Admin verification."
+    },
+    "/ratings/{ratingId}": {
+      "schema": { "$ref": "#/entities/ClinicDoctorRating" },
+      "description": "Non-PII public clinic and doctor ratings submitted by patients after completed visits."
     }
   }
 }

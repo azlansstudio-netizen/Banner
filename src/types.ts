@@ -8,9 +8,11 @@ export type PaymentState = 'paid' | 'pending';
 
 export type PaymentMethod = 'upi' | 'card' | 'cash';
 
+export type BookingOption = 'option1' | 'option2';
+
 export type AppTab = 'book' | 'my' | 'doc' | 'clinics' | 'labs' | 'privacy';
 
-export type DoctorTab = 'queue' | 'pts' | 'hist' | 'pay' | 'labs' | 'staff' | 'holidays' | 'set';
+export type DoctorTab = 'queue' | 'pts' | 'hist' | 'pay' | 'labs' | 'ratings' | 'staff' | 'holidays' | 'set';
 
 export type PlanKey = 'd30' | 'd60' | 'd360' | 'trial' | 'custom';
 
@@ -79,10 +81,12 @@ export interface Clinic {
   ownerEmail?: string;
   doctorImage?: string;
   doctors?: ClinicDoctor[];
+  doctorDuty?: Record<string, boolean>;
   holidays?: ClinicHoliday[];
   repeatDays?: number;
   repeatFee?: number;
   upiId?: string;
+  bookingOption?: BookingOption;
 }
 
 export interface TokenBooking {
@@ -271,6 +275,7 @@ export function tabsForRole(role?: StaffRole, isClinicAdmin = false): Array<[Doc
       ['hist', 'Treatment history'],
       ['pay', 'Payments'],
       ['labs', 'Tied labs'],
+      ['ratings', 'Ratings'],
       ['staff', 'Staff'],
       ['holidays', 'Holidays'],
       ['set', 'Settings'],
@@ -283,6 +288,7 @@ export function tabsForRole(role?: StaffRole, isClinicAdmin = false): Array<[Doc
       ['hist', 'Treatment history'],
       ['pay', 'Payments'],
       ['labs', 'Tied labs'],
+      ['ratings', 'Ratings'],
     ];
   }
   if (role === 'cashier') {
@@ -425,3 +431,106 @@ export const STARTER_LAB_TESTS: Array<{ name: string; category: string; notes: s
   { name: 'Liver Function Test (LFT)', category: 'Liver Function (LFT)', notes: '' },
   { name: 'Kidney Function Test (KFT)', category: 'Kidney Function (KFT)', notes: '' },
 ];
+
+export type RatingTickLevel = 'good' | 'ok' | 'poor';
+
+export interface RatingTickCategory {
+  key: string;
+  label: string;
+  options: Array<{ value: RatingTickLevel; label: string }>;
+}
+
+export const CLINIC_RATING_CATEGORIES: RatingTickCategory[] = [
+  {
+    key: 'cleanliness',
+    label: 'Cleanliness & hygiene',
+    options: [
+      { value: 'good', label: 'Clean & hygienic' },
+      { value: 'ok', label: 'Average' },
+      { value: 'poor', label: 'Needs cleaning' },
+    ],
+  },
+  {
+    key: 'waiting',
+    label: 'Waiting time',
+    options: [
+      { value: 'good', label: 'Quick & smooth' },
+      { value: 'ok', label: 'Moderate wait' },
+      { value: 'poor', label: 'Long wait' },
+    ],
+  },
+  {
+    key: 'staff',
+    label: 'Staff behaviour',
+    options: [
+      { value: 'good', label: 'Polite & helpful' },
+      { value: 'ok', label: 'Okay' },
+      { value: 'poor', label: 'Needs improvement' },
+    ],
+  },
+  {
+    key: 'comfort',
+    label: 'Comfort & seating',
+    options: [
+      { value: 'good', label: 'Comfortable' },
+      { value: 'ok', label: 'Average' },
+      { value: 'poor', label: 'Needs upgrade' },
+    ],
+  },
+];
+
+export const DOCTOR_RATING_CATEGORIES: RatingTickCategory[] = [
+  {
+    key: 'treatment',
+    label: 'Treatment quality',
+    options: [
+      { value: 'good', label: 'Very effective' },
+      { value: 'ok', label: 'Good' },
+      { value: 'poor', label: 'Needs follow-up' },
+    ],
+  },
+  {
+    key: 'explanation',
+    label: 'Explanation & clarity',
+    options: [
+      { value: 'good', label: 'Explained clearly' },
+      { value: 'ok', label: 'Brief' },
+      { value: 'poor', label: 'Unclear' },
+    ],
+  },
+  {
+    key: 'listening',
+    label: 'Listening & care',
+    options: [
+      { value: 'good', label: 'Listened patiently' },
+      { value: 'ok', label: 'Okay' },
+      { value: 'poor', label: 'Rushed' },
+    ],
+  },
+  {
+    key: 'prescription',
+    label: 'Prescription & advice',
+    options: [
+      { value: 'good', label: 'Clear & helpful' },
+      { value: 'ok', label: 'Okay' },
+      { value: 'poor', label: 'Confusing' },
+    ],
+  },
+];
+
+export interface ClinicDoctorRating {
+  id: string;
+  clinicId: string;
+  doctorId: string;
+  doctorName: string;
+  tokenId: string;
+  ownerUid: string;
+  clinicTicks: Record<string, RatingTickLevel>;
+  doctorTicks: Record<string, RatingTickLevel>;
+  clinicScore: number; // 1..5 computed from ticks
+  doctorScore: number; // 1..5 computed from ticks
+  feedback: string;
+  visitDate: string; // YYYY-MM-DD
+  created: number;
+}
+

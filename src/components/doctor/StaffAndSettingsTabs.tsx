@@ -14,6 +14,7 @@ import {
   exportDatabaseJson,
   formatTime12Hour,
   formatWorkingDays,
+  getClinicBookingOption,
   normalizeWorkingDays,
   sanitizeClinicDoctors,
 } from '../../lib/storage';
@@ -462,6 +463,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         <p className="mt-1 text-xs text-[#566d6f] dark:text-[#8ea8aa]">
           Only the Clinic Administrator can add or edit doctors and clinic details. Patients only see the clinic name and doctors — never the administrator&apos;s name.
         </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d6e4e4] bg-[#f7fbfb] px-3 py-2 text-xs dark:border-[#294043] dark:bg-[#0e1718]">
+          <span className="font-semibold text-[#12292b] dark:text-[#e6f1f1]">
+            Booking option:{' '}
+            <span className="text-[#0a5c5c] dark:text-[#5ccbc6]">
+              {getClinicBookingOption(clinic) === 'option2'
+                ? 'Option 2 — Patient name, mobile & timings'
+                : 'Option 1 — Full booking form'}
+            </span>
+          </span>
+          <span className="text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+            Set during clinic onboarding (locked)
+          </span>
+        </div>
         <form onSubmit={handleSave} className="mt-4 space-y-5">
           <div className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-[#c6dada] bg-[#f7fbfb] p-4 dark:border-[#2a4547] dark:bg-[#0e1718]">
             <DoctorAvatar

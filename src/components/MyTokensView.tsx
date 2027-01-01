@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, CalendarOff, CheckCircle2, Clock, FileText, FlaskConical, LogOut, Printer, Stethoscope } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { BellRing, CalendarOff, CheckCircle2, Clock, FileText, FlaskConical, LogOut, Printer, Star, Stethoscope } from 'lucide-react';
 import { User } from 'firebase/auth';
-import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, getDocs, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
   ClinicDatabase,
+  ClinicDoctorRating,
   ConsultationRecord,
   LabReport,
   SESS_NAME,
@@ -30,6 +31,7 @@ import {
 import {
   cancelTokenTransaction,
   computeEffectiveTokenNo,
+  mapRatingDoc,
   mapRecordDoc,
   mapTokenDoc,
   requestTokenRefundCloud,
@@ -43,6 +45,10 @@ import { Modal } from './ui/Modal';
 import { TicketModal } from './modals/TicketModal';
 import { LabReportModal } from './modals/LabReportModal';
 import { LiveSlotProgress, WaitingQueueCard } from './WaitingQueueCard';
+
+const RateVisitModal = lazy(() =>
+  import('./modals/RateVisitModal').then((m) => ({ default: m.RateVisitModal }))
+);
 
 interface MyTokensViewProps {
   db: ClinicDatabase;
@@ -133,6 +139,8 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
   const [refundReqTarget, setRefundReqTarget] = useState<TokenBooking | null>(null);
   const [refundReqUpi, setRefundReqUpi] = useState('');
   const [refundReqBusy, setRefundReqBusy] = useState(false);
+  const [myRatingsByTokenId, setMyRatingsByTokenId] = useState<Record<string, ClinicDoctorRating>>({});
+  const [ratingTarget, setRatingTarget] = useState<TokenBooking | null>(null);
 
   const [slotProgress, setSlotProgress] = useState<Record<string, SlotProgress>>({});
   const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => loadDismissedAlerts());
@@ -260,6 +268,35 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
       unsubs.forEach((u) => u());
     };
   }, [uid, authMobile]);
+
+  useEffect(() => {
+    if (!uid) {
+      setMyRatingsByTokenId({});
+      return;
+    }
+    let active = true;
+    const rq = query(
+      collection(firestoreDb, 'ratings'),
+      where('ownerUid', '==', uid),
+      limit(100)
+    );
+    getDocs(rq)
+      .then((snap) => {
+        if (!active) return;
+        const map: Record<string, ClinicDoctorRating> = {};
+        snap.docs.forEach((d) => {
+          const item = mapRatingDoc(d.id, d.data() as Record<string, unknown>);
+          if (item.tokenId) map[item.tokenId] = item;
+        });
+        setMyRatingsByTokenId(map);
+      })
+      .catch(() => {
+        // Non-fatal: keep ratings map empty if offline
+      });
+    return () => {
+      active = false;
+    };
+  }, [uid]);
 
   // Unique active session slots to watch live queue turn progress (non-PII docs)
   const watchedSlotKeys = useMemo(() => {
@@ -746,6 +783,32 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
                             <Printer className="h-3.5 w-3.5" />
                             Slip
                           </button>
+                          {t.status === 'done' && (() => {
+                            const existing = myRatingsByTokenId[t.id];
+                            if (existing) {
+                              const avg = ((existing.clinicScore + existing.doctorScore) / 2).toFixed(1);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => setRatingTarget(t)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#1b8a4b]/50 bg-[#e3f6eb] px-2.5 py-1 text-xs font-semibold text-[#156b3a] hover:bg-[#d2f0df] dark:border-[#49c983]/45 dark:bg-[#143524] dark:text-[#74e0a3]"
+                                >
+                                  <Star className="h-3 w-3 fill-current" />
+                                  Rated {avg}
+                                </button>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setRatingTarget(t)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#0f7b7b]/60 bg-[#e6f4f3] px-2.5 py-1 text-xs font-semibold text-[#0a5c5c] hover:bg-[#d4ecea] dark:border-[#3cb6b0]/60 dark:bg-[#173638] dark:text-[#5ccbc6]"
+                              >
+                                <Star className="h-3 w-3" />
+                                Rate visit
+                              </button>
+                            );
+                          })()}
                           {t.status === 'waiting' && t.date >= today() && (
                             <button
                               type="button"
@@ -1031,6 +1094,24 @@ export const MyTokensView: React.FC<MyTokensViewProps> = ({
         clinics={db.clinics}
         onClose={() => setViewingReport(null)}
       />
+
+      {ratingTarget && (
+        <Suspense fallback={null}>
+          <RateVisitModal
+            open={Boolean(ratingTarget)}
+            token={ratingTarget}
+            clinic={getClinic(db, ratingTarget.clinic)}
+            ownerUid={uid || ''}
+            existingRating={myRatingsByTokenId[ratingTarget.id] || null}
+            onClose={() => setRatingTarget(null)}
+            onSubmitted={(saved) => {
+              setMyRatingsByTokenId((prev) => ({ ...prev, [saved.tokenId]: saved }));
+              onToast('Thank you for your rating!');
+            }}
+            onToast={onToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarOff, Clock, Edit3, Eye, EyeOff, KeyRound, MapPin, Plus, QrCode, Shield, Trash2, Upload } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarOff, Clock, Edit3, Eye, EyeOff, KeyRound, MapPin, Plus, QrCode, Shield, Star, Trash2, Upload } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import {
+  BookingOption,
+  Clinic,
   ClinicDatabase,
   ClinicDoctor,
+  ClinicDoctorRating,
   DEFAULT_WORKING_DAYS,
   PLANS,
   PlanKey,
@@ -18,8 +21,10 @@ import {
   formatTime12Hour,
   formatWorkingDays,
   getActiveClinics,
+  getClinicBookingOption,
   getUpcomingHolidays,
   inr,
+  isAnyDoctorOnDuty,
   isClinicActive,
   normalizeWorkingDays,
   sanitizeClinicDoctors,
@@ -42,6 +47,7 @@ import {
   computeCustomPlanExpiry,
   createClinicInCloud,
   deleteClinicDoc,
+  fetchAllRatingsCloud,
   formatTenureLabel,
   grantMobileAdminCloud,
   mapAdminDoc,
@@ -55,17 +61,23 @@ import {
   updateClinicUpiIdCloud,
   UpiPaymentRequest,
 } from '../lib/firestoreApi';
+import { groupRatingsByClinic } from '../lib/ratings';
 import { isValidUpiId, normalizeUpiId } from '../lib/upi';
 import { compressDoctorPhoto } from '../lib/imageUpload';
 import { useLanguage } from '../lib/i18n';
 import { AdditionalDoctorsEditor } from './ui/AdditionalDoctorsEditor';
 import { DoctorAvatar } from './ui/DoctorAvatar';
+import { DoctorDutyBadge } from './ui/DoctorDutyBadge';
 import { Modal } from './ui/Modal';
 import { UpiRenewModal } from './modals/UpiRenewModal';
 import { AdminContactCard } from './ui/AdminContactCard';
 import { AdBannerSettingsCard } from './ui/AdBannerSettingsCard';
 import { UpiGatewaySettingsCard } from './ui/UpiGatewaySettingsCard';
 import { SubStatusText } from './ui/StatusText';
+
+const ClinicRatingsModal = lazy(() =>
+  import('./modals/ClinicRatingsModal').then((m) => ({ default: m.ClinicRatingsModal }))
+);
 
 interface ClinicsViewProps {
   db: ClinicDatabase;
@@ -94,6 +106,24 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
   const [adminOpen, setAdminOpen] = useState(false);
   const [subs, setSubs] = useState<SubscriptionPayment[]>([]);
   const [seeding, setSeeding] = useState(false);
+  const [allRatings, setAllRatings] = useState<ClinicDoctorRating[]>([]);
+  const [ratingsModalClinic, setRatingsModalClinic] = useState<Clinic | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchAllRatingsCloud(250)
+      .then((list) => {
+        if (active) setAllRatings(list);
+      })
+      .catch(() => {
+        // Non-fatal: directory works without ratings summary
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const ratingsByClinic = useMemo(() => groupRatingsByClinic(allRatings), [allRatings]);
 
   const doctorPhotoRef = useRef<HTMLInputElement | null>(null);
   const clinicFormRef = useRef<HTMLElement | null>(null);
@@ -124,6 +154,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
     repeatDays: '7',
     repeatFee: '0',
     upiId: '',
+    bookingOption: 'option1' as BookingOption,
     plan: 'trial' as PlanKey,
     planName: PLANS.trial.name,
     subPrice: String(PLANS.trial.price),
@@ -311,6 +342,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
     repeatDays: '7',
     repeatFee: '0',
     upiId: '',
+    bookingOption: 'option1' as BookingOption,
     plan: 'trial' as PlanKey,
     planName: PLANS.trial.name,
     subPrice: String(PLANS.trial.price),
@@ -351,6 +383,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
       repeatDays: String(typeof c.repeatDays === 'number' ? c.repeatDays : 7),
       repeatFee: String(typeof c.repeatFee === 'number' ? c.repeatFee : 0),
       upiId: c.upiId || '',
+      bookingOption: getClinicBookingOption(c),
     });
     setAddFormOpen(true);
     setTimeout(() => {
@@ -448,6 +481,7 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
         repeatDays: 7,
         repeatFee: 0,
         upiId: '',
+        bookingOption: kForm.bookingOption,
         planName: kForm.planName.trim() || undefined,
         price: parsedPrice,
         tenureValue: parsedTenure,
@@ -599,8 +633,13 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                               )}
                               {c.city ? ` · ${c.city}` : ''}
                             </div>
-                            <div className="mt-0.5 font-mono text-[11px] text-[#0a5c5c] dark:text-[#5ccbc6]">
-                              {c.upiId ? `UPI: ${c.upiId}` : 'UPI: Not set (counter only)'}
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#0a5c5c] dark:text-[#5ccbc6]">
+                              <span>{c.upiId ? `UPI: ${c.upiId}` : 'UPI: Not set (counter only)'}</span>
+                              <span className="rounded bg-[#e6f4f3] px-1.5 py-0.5 font-sans text-[10px] font-bold text-[#0a5c5c] dark:bg-[#173638] dark:text-[#5ccbc6]">
+                                {getClinicBookingOption(c) === 'option2'
+                                  ? 'Booking Option 2 (Quick)'
+                                  : 'Booking Option 1'}
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -803,6 +842,70 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                         );
                       })}
                     </div>
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    {!editingClinicId ? (
+                      <div>
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-[#12292b] dark:text-[#e6f1f1]">
+                            Booking option *
+                          </label>
+                          <span className="text-[11px] font-medium text-[#b7791f] dark:text-[#e6b355]">
+                            Selectable only during clinic onboarding (locked after saving)
+                          </span>
+                        </div>
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            aria-pressed={kForm.bookingOption === 'option1'}
+                            onClick={() => setKForm((p) => ({ ...p, bookingOption: 'option1' }))}
+                            className={`rounded-xl border p-3 text-left transition-all ${
+                              kForm.bookingOption === 'option1'
+                                ? 'border-[#0f7b7b] bg-[#e6f4f3] ring-2 ring-[#0f7b7b]/25 dark:border-[#3cb6b0] dark:bg-[#143436] dark:ring-[#3cb6b0]/25'
+                                : 'border-[#d6e4e4] bg-white hover:border-[#0f7b7b]/50 dark:border-[#294043] dark:bg-[#142224]'
+                            }`}
+                          >
+                            <div className="text-xs font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                              Option 1 — Full Booking Form
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                              Patient name, mobile number, age, gender, reason, date, timings &amp; payment.
+                            </p>
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={kForm.bookingOption === 'option2'}
+                            onClick={() => setKForm((p) => ({ ...p, bookingOption: 'option2' }))}
+                            className={`rounded-xl border p-3 text-left transition-all ${
+                              kForm.bookingOption === 'option2'
+                                ? 'border-[#0f7b7b] bg-[#e6f4f3] ring-2 ring-[#0f7b7b]/25 dark:border-[#3cb6b0] dark:bg-[#143436] dark:ring-[#3cb6b0]/25'
+                                : 'border-[#d6e4e4] bg-white hover:border-[#0f7b7b]/50 dark:border-[#294043] dark:bg-[#142224]'
+                            }`}
+                          >
+                            <div className="text-xs font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                              Option 2 — Quick Booking
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                              Patient name, mobile number &amp; timings only (first-time users create a password to register).
+                            </p>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d6e4e4] bg-white px-3 py-2 text-xs dark:border-[#294043] dark:bg-[#142224]">
+                        <span className="font-semibold text-[#12292b] dark:text-[#e6f1f1]">
+                          Booking option:{' '}
+                          <span className="text-[#0a5c5c] dark:text-[#5ccbc6]">
+                            {kForm.bookingOption === 'option2'
+                              ? 'Option 2 — Patient name, mobile & timings'
+                              : 'Option 1 — Full booking form'}
+                          </span>
+                        </span>
+                        <span className="text-[11px] text-[#566d6f] dark:text-[#8ea8aa]">
+                          Locked at onboarding
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1669,10 +1772,15 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                     image={c.doctorImage || c.doctors?.[0]?.doctorImage}
                     sizeClass="h-12 w-12"
                   />
-                  <div className="min-w-0">
-                    <h2 className="truncate text-lg font-bold text-[#12292b] dark:text-[#e6f1f1]">
-                      {c.name}
-                    </h2>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <h2 className="truncate text-lg font-bold text-[#12292b] dark:text-[#e6f1f1]">
+                        {c.name}
+                      </h2>
+                      {(c.doctor || (c.doctors && c.doctors.length > 0)) && (
+                        <DoctorDutyBadge onDuty={isAnyDoctorOnDuty(c)} />
+                      )}
+                    </div>
                     <p className="mt-0.5 text-sm font-medium text-[#395254] dark:text-[#b6cbcd]">
                       {c.doctor ? (
                         <>
@@ -1703,6 +1811,20 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
                         {c.spec || c.doctors?.[0]?.spec}
                       </p>
                     )}
+                    {(() => {
+                      const rs = ratingsByClinic[c.id];
+                      if (!rs || rs.count === 0) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setRatingsModalClinic(c)}
+                          className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-[#cde3e2] bg-[#edf8f7] px-2 py-0.5 text-[11px] font-bold text-[#0a5c5c] tabular-nums transition-colors hover:bg-[#daf0ee] dark:border-[#24474a] dark:bg-[#153134] dark:text-[#5ccbc6]"
+                        >
+                          <Star className="h-3 w-3 fill-current" />
+                          {rs.overallAvg.toFixed(1)} ({rs.count})
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -1775,6 +1897,16 @@ export const ClinicsView: React.FC<ClinicsViewProps> = ({
       )}
 
       <AdminContactCard audience="clinic" onToast={onToast} />
+
+      {ratingsModalClinic && (
+        <Suspense fallback={null}>
+          <ClinicRatingsModal
+            open={Boolean(ratingsModalClinic)}
+            clinic={ratingsModalClinic}
+            onClose={() => setRatingsModalClinic(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

@@ -181,7 +181,7 @@ service cloud.firestore {
           'name', 'doctor', 'spec', 'city', 'address', 'phone',
           'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays',
           'subPlan', 'subExpires', 'subSuspended',
-          'ownerEmail', 'staffRoles', 'upiId', 'doctorImage', 'doctors', 'holidays', 'repeatDays', 'repeatFee', 'lastRenewRef', 'createdAt', 'updatedAt'
+          'ownerEmail', 'staffRoles', 'upiId', 'doctorImage', 'doctors', 'doctorDuty', 'holidays', 'repeatDays', 'repeatFee', 'bookingOption', 'lastRenewRef', 'createdAt', 'updatedAt'
         ]) &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
         d.doctor is string && d.doctor.size() <= 120 &&
@@ -203,9 +203,11 @@ service cloud.firestore {
         (!('upiId' in d) || isValidOptionalUpiId(d.upiId)) &&
         (!('doctorImage' in d) || isValidOptionalDoctorImage(d.doctorImage)) &&
         (!('doctors' in d) || (d.doctors is list && d.doctors.size() <= 20 && (d.doctors.size() == 0 || d.doctors[0] is map))) &&
+        (!('doctorDuty' in d) || (d.doctorDuty is map && d.doctorDuty.size() <= 25)) &&
         (!('holidays' in d) || (d.holidays is list && d.holidays.size() <= 30 && (d.holidays.size() == 0 || d.holidays[0] is map))) &&
         (!('repeatDays' in d) || (d.repeatDays is number && d.repeatDays >= 0 && d.repeatDays <= 365)) &&
         (!('repeatFee' in d) || (d.repeatFee is number && d.repeatFee >= 0 && d.repeatFee <= 100000)) &&
+        (!('bookingOption' in d) || (d.bookingOption == 'option1' || d.bookingOption == 'option2')) &&
         (!('lastRenewRef' in d) || isValidId(d.lastRenewRef)) &&
         d.createdAt is timestamp &&
         d.updatedAt is timestamp;
@@ -396,6 +398,31 @@ service cloud.firestore {
         isValidOptionalPhone(d.phone) &&
         d.createdAt is timestamp &&
         d.updatedAt is timestamp;
+    }
+
+    function isValidRating(d) {
+      return d.keys().hasAll([
+          'clinicId', 'doctorId', 'doctorName', 'tokenId', 'ownerUid',
+          'clinicTicks', 'doctorTicks', 'clinicScore', 'doctorScore',
+          'feedback', 'visitDate', 'createdAt'
+        ]) &&
+        d.keys().hasOnly([
+          'clinicId', 'doctorId', 'doctorName', 'tokenId', 'ownerUid',
+          'clinicTicks', 'doctorTicks', 'clinicScore', 'doctorScore',
+          'feedback', 'visitDate', 'createdAt'
+        ]) &&
+        isValidId(d.clinicId) &&
+        d.doctorId is string && d.doctorId.size() >= 1 && d.doctorId.size() <= 64 &&
+        d.doctorName is string && d.doctorName.size() <= 120 &&
+        isValidId(d.tokenId) &&
+        d.ownerUid is string && d.ownerUid.size() >= 1 && d.ownerUid.size() <= 128 &&
+        d.clinicTicks is map && d.clinicTicks.size() >= 1 && d.clinicTicks.size() <= 10 &&
+        d.doctorTicks is map && d.doctorTicks.size() >= 1 && d.doctorTicks.size() <= 10 &&
+        d.clinicScore is number && d.clinicScore >= 1 && d.clinicScore <= 5 &&
+        d.doctorScore is number && d.doctorScore >= 1 && d.doctorScore <= 5 &&
+        d.feedback is string && d.feedback.size() <= 500 &&
+        isValidDateStr(d.visitDate) &&
+        d.createdAt is timestamp;
     }
 
     function isValidOptionalHttpUrl(u) {
@@ -680,13 +707,21 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
+          (!('bookingOption' in existing()) && (!('bookingOption' in incoming()) || incoming().bookingOption == 'option1')) ||
+          (('bookingOption' in existing()) && incoming().bookingOption == existing().bookingOption)
+        ) &&
+        (
           isAdmin() ||
           (
             isClinicAdminRole(existing()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'doctor', 'spec', 'city', 'address', 'phone',
-              'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays', 'upiId', 'staffRoles', 'doctorImage', 'doctors', 'holidays', 'repeatDays', 'repeatFee', 'updatedAt'
+              'fee', 'max', 'morning', 'afternoon', 'evening', 'workingDays', 'upiId', 'staffRoles', 'doctorImage', 'doctors', 'doctorDuty', 'holidays', 'repeatDays', 'repeatFee', 'updatedAt'
             ])
+          ) ||
+          (
+            (staffRoleInClinicData(existing()) == 'doctor' || isClinicAdminRole(existing())) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['doctorDuty', 'updatedAt'])
           ) ||
           (
             isClinicAdminRole(existing()) &&
@@ -1341,6 +1376,27 @@ service cloud.firestore {
         (incoming().status == 'approved' || incoming().status == 'rejected') &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(reqId);
+    }
+
+    // ---------- Clinic & Doctor Ratings (Anonymous, non-PII, one per completed token) ----------
+    match /ratings/{ratingId} {
+      allow get: if isValidId(ratingId);
+      allow list: if true;
+      allow create: if isAuthedAccount() && isValidId(ratingId) &&
+        isValidRating(incoming()) &&
+        ratingId == 'rate_' + incoming().tokenId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        clinicExists(incoming().clinicId) &&
+        exists(/databases/$(database)/documents/tokens/$(incoming().tokenId)) &&
+        get(/databases/$(database)/documents/tokens/$(incoming().tokenId)).data.status == 'done' &&
+        get(/databases/$(database)/documents/tokens/$(incoming().tokenId)).data.clinicId == incoming().clinicId &&
+        (
+          get(/databases/$(database)/documents/tokens/$(incoming().tokenId)).data.ownerUid == request.auth.uid ||
+          (isMobileAuthEmail() && get(/databases/$(database)/documents/tokens/$(incoming().tokenId)).data.phone == authMobile())
+        );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(ratingId);
     }
   }
 }

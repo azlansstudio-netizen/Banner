@@ -11,9 +11,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Clinic, SESS_NAME, TokenBooking } from '../types';
-import { fmtDate, getClinicDoctors, inr, normalizeDoctorKey, today } from '../lib/storage';
+import { fmtDate, getClinicDoctors, inr, isDoctorOnDuty, normalizeDoctorKey, today } from '../lib/storage';
 import { computeEffectiveTokenNo } from '../lib/firestoreApi';
 import { DoctorAvatar } from './ui/DoctorAvatar';
+import { DoctorDutyBadge } from './ui/DoctorDutyBadge';
 
 export interface LiveSlotProgress {
   currentNo: number;
@@ -253,8 +254,11 @@ export const WaitingQueueCard: React.FC<WaitingQueueCardProps> = ({
                 <span className="truncate">{locationLine}</span>
               </div>
               {(token.doctorName || clinic.doctor) && (
-                <div className="mt-0.5 truncate text-[11px] font-semibold text-[#0a6b72] dark:text-[#68dcd5]">
-                  {token.doctorName || clinic.doctor}
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="truncate text-[11px] font-semibold text-[#0a6b72] dark:text-[#68dcd5]">
+                    {token.doctorName || clinic.doctor}
+                  </span>
+                  <DoctorDutyBadge onDuty={isDoctorOnDuty(clinic, token.doctorId)} />
                 </div>
               )}
             </div>

@@ -7,12 +7,16 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Eye,
+  EyeOff,
   FileText,
+  KeyRound,
   MapPin,
   Phone,
   QrCode,
   RefreshCw,
   Search,
+  Star,
   Stethoscope,
   Ticket,
   User as UserIcon,
@@ -24,6 +28,7 @@ import { User } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import {
   ClinicDatabase,
+  ClinicDoctorRating,
   ConsultationRecord,
   SESS_NAME,
   SessionKey,
@@ -36,37 +41,51 @@ import {
   formatWorkingDays,
   getActiveClinics,
   getClinic,
+  getClinicBookingOption,
   getClinicDoctors,
   getDoctorTimings,
   getHolidayForDate,
   getUpcomingHolidays,
   hasCustomDoctorTimings,
   inr,
+  isAnyDoctorOnDuty,
   isClinicWorkingDay,
+  isDoctorOnDuty,
   today,
 } from '../lib/storage';
 import {
   authEmailToDisplay,
   db as firestoreDb,
+  describeAuthError,
+  getAuthErrorCode,
   handleFirestoreError,
   isMobileAuthEmail,
   OperationType,
+  registerWithMobilePassword,
+  signInWithMobilePassword,
 } from '../lib/firebase';
 import {
   bookTokenTransaction,
   EligibleRepeatVisit,
+  fetchAllRatingsCloud,
   fetchPatientPastVisits,
   findEligibleRepeatVisit,
   slotDocId,
 } from '../lib/firestoreApi';
+import { groupRatingsByClinic, groupRatingsByDoctor } from '../lib/ratings';
 import { isValidUpiId } from '../lib/upi';
 import { useLanguage } from '../lib/i18n';
 import { DoctorAvatar } from './ui/DoctorAvatar';
+import { DoctorDutyBadge } from './ui/DoctorDutyBadge';
+import { Modal } from './ui/Modal';
 const TicketModal = lazy(() =>
   import('./modals/TicketModal').then((m) => ({ default: m.TicketModal }))
 );
 const PatientUpiPayModal = lazy(() =>
   import('./modals/PatientUpiPayModal').then((m) => ({ default: m.PatientUpiPayModal }))
+);
+const ClinicRatingsModal = lazy(() =>
+  import('./modals/ClinicRatingsModal').then((m) => ({ default: m.ClinicRatingsModal }))
 );
 
 interface BookViewProps {
@@ -127,6 +146,36 @@ export const BookView: React.FC<BookViewProps> = ({
   const [dateDropdownOpen, setDateDropdownOpen] = useState(false);
   const genderPickerRef = useRef<HTMLDivElement | null>(null);
   const datePickerRef = useRef<HTMLDivElement | null>(null);
+  const [allRatings, setAllRatings] = useState<ClinicDoctorRating[]>([]);
+  const [ratingsModalOpen, setRatingsModalOpen] = useState(false);
+  const [ratingsDoctorId, setRatingsDoctorId] = useState<string>('all');
+
+  // Option 2 first-time password registration / quick sign-in modal state
+  const [option2PwdOpen, setOption2PwdOpen] = useState(false);
+  const [option2Pwd, setOption2Pwd] = useState('');
+  const [option2ShowPwd, setOption2ShowPwd] = useState(false);
+  const [option2PwdBusy, setOption2PwdBusy] = useState(false);
+  const [option2PwdError, setOption2PwdError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetchAllRatingsCloud(250)
+      .then((list) => {
+        if (active) setAllRatings(list);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const ratingsByClinic = useMemo(() => groupRatingsByClinic(allRatings), [allRatings]);
+  const doctorRatingsForClinic = useMemo(
+    () => (effectiveClinicId ? groupRatingsByDoctor(allRatings, effectiveClinicId) : {}),
+    [allRatings, effectiveClinicId]
+  );
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -147,20 +196,26 @@ export const BookView: React.FC<BookViewProps> = ({
 
   const filteredClinics = useMemo(() => {
     const q = clinicSearch.trim().toLowerCase();
-    const list = !q
-      ? activeClinics
-      : activeClinics.filter((c) => {
-          const docNames = (c.doctors || []).map((d) => `${d.name} ${d.spec}`).join(' ');
-          return (
-            c.name.toLowerCase().includes(q) ||
-            c.doctor.toLowerCase().includes(q) ||
-            docNames.toLowerCase().includes(q) ||
-            (c.spec || '').toLowerCase().includes(q) ||
-            (c.city || '').toLowerCase().includes(q) ||
-            (c.address || '').toLowerCase().includes(q)
-          );
-        });
-    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    if (!q) return [];
+    const matchesWordInitial = (text: string) =>
+      text
+        .toLowerCase()
+        .split(/[\s,.\-()/]+/)
+        .some((word) => word.startsWith(q));
+    const list = activeClinics.filter((c) => {
+      const docNames = (c.doctors || []).map((d) => d.name).join(' ');
+      return (
+        matchesWordInitial(c.name) ||
+        matchesWordInitial(c.doctor || '') ||
+        matchesWordInitial(docNames) ||
+        matchesWordInitial(c.city || '')
+      );
+    });
+    return [...list].sort((a, b) => {
+      const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+      const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+      return aStarts - bStarts || a.name.localeCompare(b.name);
+    });
   }, [activeClinics, clinicSearch]);
 
   const days = useMemo(() => {
@@ -423,6 +478,7 @@ export const BookView: React.FC<BookViewProps> = ({
   const hasDoctorUpi = Boolean(clinic && isValidUpiId(clinic.upiId || ''));
   const needsPayChoice = Boolean(clinic && effectiveFee > 0 && hasDoctorUpi);
 
+  const isOption2 = Boolean(clinic && getClinicBookingOption(clinic) === 'option2');
   const isAgeValid = age.trim() !== '' && Number(age) >= 0 && Number(age) <= 120;
   const activeGuideStep:
     | 'clinic'
@@ -440,19 +496,27 @@ export const BookView: React.FC<BookViewProps> = ({
       ? 'doctor'
       : !name.trim()
         ? 'name'
-        : !/^\d{10}$/.test(phone.trim())
-          ? 'phone'
-          : !isAgeValid
-            ? 'age'
-            : !genderTouched
-              ? 'gender'
-              : !dateTouched || selectedDateClosed
-                ? 'date'
-                : !sessionTouched || selectedLeft <= 0
-                  ? 'session'
-                  : needsPayChoice && !payTouched
-                    ? 'pay'
-                    : 'submit';
+        : isOption2
+          ? !/^\d{10}$/.test(phone.trim())
+            ? 'phone'
+            : !dateTouched || selectedDateClosed
+              ? 'date'
+              : !sessionTouched || selectedLeft <= 0
+                ? 'session'
+                : 'submit'
+          : !/^\d{10}$/.test(phone.trim())
+            ? 'phone'
+            : !isAgeValid
+              ? 'age'
+              : !genderTouched
+                ? 'gender'
+                : !dateTouched || selectedDateClosed
+                  ? 'date'
+                  : !sessionTouched || selectedLeft <= 0
+                    ? 'session'
+                    : needsPayChoice && !payTouched
+                      ? 'pay'
+                      : 'submit';
 
   const bookToken = async (
     signedInUser: User,
@@ -467,11 +531,12 @@ export const BookView: React.FC<BookViewProps> = ({
     if (!clinic) return;
     setBookingBusy(true);
     const chosenType: 'new' | 'repeat' =
-      repeatDays > 0 && Boolean(verifiedRepeat) ? 'repeat' : 'new';
+      !isOption2 && repeatDays > 0 && Boolean(verifiedRepeat) ? 'repeat' : 'new';
     const chosenFee = chosenType === 'repeat' ? repeatFee : clinic.fee;
     const isFree = chosenFee === 0;
     const isOnlineUpiPaid =
-      !isFree && paymentOpts?.method === 'upi' && paymentOpts.pay === 'paid';
+      !isOption2 && !isFree && paymentOpts?.method === 'upi' && paymentOpts.pay === 'paid';
+    const resolvedPhone = phone.trim();
     try {
       const createdToken = await bookTokenTransaction({
         clinicId: clinic.id,
@@ -479,10 +544,10 @@ export const BookView: React.FC<BookViewProps> = ({
         doctorId: activeDoctorKey,
         doctorName: selectedDoctor?.name || clinic.doctor,
         name: name.trim(),
-        phone: phone.trim(),
-        age: Number(age),
-        gender,
-        reason: reason.trim(),
+        phone: resolvedPhone,
+        age: isOption2 ? 0 : Number(age),
+        gender: isOption2 ? 'Other' : gender,
+        reason: isOption2 ? '' : reason.trim(),
         date,
         session: selectedSession,
         fee: chosenFee,
@@ -536,9 +601,8 @@ export const BookView: React.FC<BookViewProps> = ({
   const handleContinue = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clinic) {
-      setClinicDropdownOpen(true);
       clinicInputRef.current?.focus();
-      return onToast('Please search and select a clinic first');
+      return onToast('Type the starting letters of a clinic name to select a clinic');
     }
     if (hasNoDoctors) {
       return onToast('No doctors have been added to this clinic yet. Please check back soon.');
@@ -558,12 +622,21 @@ export const BookView: React.FC<BookViewProps> = ({
     }
     if (!name.trim()) return onToast('Please enter patient name');
     if (!/^\d{10}$/.test(phone.trim())) return onToast('Enter a valid 10-digit mobile number');
-    if (!age || Number(age) < 0 || Number(age) > 120) return onToast('Please enter a valid age');
+    if (!isOption2) {
+      if (!age || Number(age) < 0 || Number(age) > 120) return onToast('Please enter a valid age');
+    }
     if (selectedLeft <= 0) return onToast('That session is full. Please pick another.');
 
     let signedInUser = user;
-    let verifiedRepeat = eligibleRepeat;
+    let verifiedRepeat = isOption2 ? null : eligibleRepeat;
     if (!signedInUser) {
+      if (isOption2) {
+        setOption2Pwd('');
+        setOption2PwdError('');
+        setOption2ShowPwd(false);
+        setOption2PwdOpen(true);
+        return;
+      }
       signedInUser = await onSignIn();
       if (!signedInUser) return;
       if (isMobileAuthEmail(signedInUser.email)) {
@@ -589,6 +662,11 @@ export const BookView: React.FC<BookViewProps> = ({
       } else {
         verifiedRepeat = null;
       }
+    }
+
+    if (isOption2) {
+      await bookToken(signedInUser, null);
+      return;
     }
 
     const chosenType: 'new' | 'repeat' =
@@ -683,49 +761,37 @@ export const BookView: React.FC<BookViewProps> = ({
                   type="text"
                   autoComplete="off"
                   value={clinicDropdownOpen ? clinicSearch : clinic ? clinic.name : clinicSearch}
-                  onFocus={() => setClinicDropdownOpen(true)}
+                  onFocus={() => {
+                    if (clinicSearch.trim().length > 0) setClinicDropdownOpen(true);
+                  }}
                   onChange={(e) => {
-                    setClinicSearch(e.target.value);
-                    setClinicDropdownOpen(true);
+                    const val = e.target.value;
+                    setClinicSearch(val);
+                    setClinicDropdownOpen(val.trim().length > 0);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') setClinicDropdownOpen(false);
                   }}
-                  placeholder={t('searchClinicPlaceholder')}
-                  className="w-full bg-transparent py-2.5 pr-20 pl-3.5 text-sm font-semibold text-[#0b334f] placeholder:font-normal placeholder:text-[#7a9ab0] focus:outline-none dark:text-[#e6f3f6] dark:placeholder:text-[#688796]"
+                  placeholder="Type starting letters of clinic name…"
+                  className="w-full bg-transparent py-2.5 pr-12 pl-3.5 text-sm font-semibold text-[#0b334f] placeholder:font-normal placeholder:text-[#7a9ab0] focus:outline-none dark:text-[#e6f3f6] dark:placeholder:text-[#688796]"
                 />
-                <div className="absolute right-2 flex items-center gap-1">
-                  {(clinic || clinicSearch) && (
+                {(clinic || clinicSearch) && (
+                  <div className="absolute right-2 flex items-center">
                     <button
                       type="button"
                       aria-label="Clear clinic search"
                       onClick={() => {
                         onSelectClinic('');
                         setClinicSearch('');
-                        setClinicDropdownOpen(true);
+                        setClinicDropdownOpen(false);
                         clinicInputRef.current?.focus();
                       }}
                       className="flex h-7 w-7 items-center justify-center rounded-full text-[#5b7f95] transition-colors hover:bg-[#e1f1f7] hover:text-[#0b334f] dark:text-[#8eb1c0] dark:hover:bg-[#1b3640] dark:hover:text-white"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    aria-label="Toggle clinic list"
-                    onClick={() => {
-                      setClinicDropdownOpen((open) => !open);
-                      clinicInputRef.current?.focus();
-                    }}
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-[#0b4b6b] transition-colors hover:bg-[#e1f1f7] dark:text-[#5ccbc6] dark:hover:bg-[#1b3640]"
-                  >
-                    <ChevronDown
-                      className={`h-4 w-4 transition-transform duration-200 ${
-                        clinicDropdownOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
 
               {/* Selected clinic highlight pill when chosen and dropdown closed */}
@@ -757,6 +823,19 @@ export const BookView: React.FC<BookViewProps> = ({
                         {selectedDoctor?.spec ? ` · ${selectedDoctor.spec}` : clinic.spec ? ` · ${clinic.spec}` : ''}
                         {hasMultipleDoctors ? ` · ${clinicDoctors.length} doctors` : ''}
                       </div>
+                      {ratingsByClinic[clinic.id] && ratingsByClinic[clinic.id].count > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRatingsDoctorId('all');
+                            setRatingsModalOpen(true);
+                          }}
+                          className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#cde3e2] bg-white/80 px-2 py-0.5 text-[11px] font-bold text-[#0a5c5c] tabular-nums hover:bg-[#e6f4f3] dark:border-[#24474a] dark:bg-[#142d31] dark:text-[#5ccbc6]"
+                        >
+                          <Star className="h-3 w-3 fill-current" />
+                          {ratingsByClinic[clinic.id].overallAvg.toFixed(1)} ({ratingsByClinic[clinic.id].count})
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-0.5">
@@ -767,8 +846,8 @@ export const BookView: React.FC<BookViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setClinicDropdownOpen(true);
                         setClinicSearch('');
+                        setClinicDropdownOpen(false);
                         clinicInputRef.current?.focus();
                       }}
                       className="text-[11px] font-bold text-[#0a6d85] hover:underline dark:text-[#86e4de]"
@@ -780,7 +859,7 @@ export const BookView: React.FC<BookViewProps> = ({
               )}
 
               {/* Attractive 3D Clinic Search Results Dropdown */}
-              {clinicDropdownOpen && (
+              {clinicDropdownOpen && clinicSearch.trim().length > 0 && (
                 <div className="card-3d absolute right-0 left-0 z-30 mt-2 max-h-80 overflow-y-auto rounded-2xl border border-[#b8dce9] p-2.5 shadow-[0_20px_44px_-12px_rgba(7,52,72,0.38)] backdrop-blur-md dark:border-[#2a4f5c] dark:shadow-[0_20px_44px_-12px_rgba(0,0,0,0.7)]">
                   {filteredClinics.length === 0 ? (
                     <div className="px-3 py-6 text-center text-xs font-medium text-[#5c7d91] dark:text-[#8eb1c0]">
@@ -830,6 +909,9 @@ export const BookView: React.FC<BookViewProps> = ({
                                     <span className="rounded bg-[#fdecea] px-1.5 py-0.5 text-[10px] font-bold text-[#b02a1d] dark:bg-[#3a1f1d] dark:text-[#f59a91]">
                                       Closed
                                     </span>
+                                  )}
+                                  {(c.doctor || (c.doctors && c.doctors.length > 0)) && (
+                                    <DoctorDutyBadge onDuty={isAnyDoctorOnDuty(c)} />
                                   )}
                                 </div>
                                 <div className="mt-0.5 truncate text-xs font-semibold text-[#29516b] dark:text-[#b6d7e2]">
@@ -925,8 +1007,19 @@ export const BookView: React.FC<BookViewProps> = ({
                           sizeClass="h-11 w-11 shrink-0"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-extrabold text-[#0b334f] dark:text-[#e6f3f6]">
-                            {docItem.name}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-sm font-extrabold text-[#0b334f] dark:text-[#e6f3f6]">
+                              {docItem.name}
+                            </span>
+                            <DoctorDutyBadge onDuty={isDoctorOnDuty(clinic, docItem.id)} />
+                            {doctorRatingsForClinic[docItem.id] &&
+                              doctorRatingsForClinic[docItem.id].count > 0 && (
+                                <span className="inline-flex items-center gap-0.5 rounded-md bg-[#e7f7f6] px-1.5 py-0.5 text-[10px] font-bold text-[#0a5c5c] tabular-nums dark:bg-[#173a3c] dark:text-[#5ccbc6]">
+                                  <Star className="h-2.5 w-2.5 fill-current" />
+                                  {doctorRatingsForClinic[docItem.id].doctorAvg.toFixed(1)} (
+                                  {doctorRatingsForClinic[docItem.id].count})
+                                </span>
+                              )}
                           </div>
                           <div className="truncate text-xs text-[#456a80] dark:text-[#8eb1c0]">
                             {docItem.spec || 'Consulting doctor'}
@@ -959,7 +1052,11 @@ export const BookView: React.FC<BookViewProps> = ({
               </div>
             )}
 
-            {/* Automatic Repeat Token Verification via Registered Mobile Number (No manual check) */}
+            {/* Only show booking fields once a clinic is selected */}
+            {clinic && (
+              <>
+            {/* Automatic Repeat Token Verification via Registered Mobile Number (Option 1 only) */}
+            {!isOption2 && (
             <div>
               <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-[#0b334f] dark:text-[#d6ebf3] sm:text-sm">
                 <Stethoscope className="h-4 w-4 text-[#0b5678] dark:text-[#5ccbc6]" />
@@ -1066,8 +1163,9 @@ export const BookView: React.FC<BookViewProps> = ({
                 </div>
               )}
             </div>
+            )}
 
-            {/* Patient Name & Mobile Number pill inputs with left icon wells */}
+            {/* Patient Name & Mobile Number (shown for both Option 1 & Option 2) */}
             <div className="grid gap-3.5 sm:grid-cols-2">
               <div>
                 <label
@@ -1133,8 +1231,10 @@ export const BookView: React.FC<BookViewProps> = ({
               </div>
             </div>
 
-            {/* Age, Gender, Date pill inputs with left icon wells */}
-            <div className="grid gap-3.5 sm:grid-cols-[0.9fr_0.95fr_1.15fr]">
+            {/* Age, Gender, Date (Option 2 shows Date only) */}
+            <div className={`grid gap-3.5 ${isOption2 ? '' : 'sm:grid-cols-[0.9fr_0.95fr_1.15fr]'}`}>
+              {!isOption2 && (
+              <>
               <div>
                 <label
                   htmlFor="book-age"
@@ -1255,6 +1355,8 @@ export const BookView: React.FC<BookViewProps> = ({
                   </div>
                 )}
               </div>
+              </>
+              )}
 
               {/* 3D Date Selector & Dropdown Lines */}
               <div ref={datePickerRef} className="relative">
@@ -1471,7 +1573,8 @@ export const BookView: React.FC<BookViewProps> = ({
               </div>
             </div>
 
-            {/* Reason for visit matching 3D surface */}
+            {/* Reason for visit matching 3D surface (Option 1 only) */}
+            {!isOption2 && (
             <div>
               <label
                 htmlFor="book-reason"
@@ -1489,9 +1592,10 @@ export const BookView: React.FC<BookViewProps> = ({
                 className="input-3d w-full rounded-2xl px-4 py-2.5 text-sm text-[#0b334f] placeholder:text-[#7a9ab0] dark:text-[#e6f3f6] dark:placeholder:text-[#688796]"
               />
             </div>
+            )}
 
-            {/* Payment Method Choice (shown when clinic has a Doctor UPI ID configured and fee > 0) */}
-            {clinic && effectiveFee > 0 && hasDoctorUpi && (
+            {/* Payment Method Choice (Option 1 only, when clinic has Doctor UPI ID and fee > 0) */}
+            {!isOption2 && clinic && effectiveFee > 0 && hasDoctorUpi && (
               <div>
                 <span className="mb-1.5 flex items-center gap-2 text-xs font-bold text-[#0b334f] dark:text-[#d6ebf3] sm:text-sm">
                   <QrCode className="h-4 w-4 text-[#0b5678] dark:text-[#5ccbc6]" />
@@ -1590,37 +1694,41 @@ export const BookView: React.FC<BookViewProps> = ({
                 <span className="flex-1 text-center">
                   {bookingBusy
                     ? 'Booking…'
-                    : !clinic
-                      ? 'Select a Clinic to Book'
-                      : hasNoDoctors
-                        ? 'No doctors added yet'
-                        : selectedDateClosed
-                          ? 'Clinic closed on selected date'
-                        : effectiveFee === 0
+                    : hasNoDoctors
+                      ? 'No doctors added yet'
+                      : selectedDateClosed
+                        ? 'Clinic closed on selected date'
+                        : isOption2
                           ? user
-                            ? effectiveVisitType === 'repeat'
-                              ? 'Book Free Repeat Token'
-                              : 'Book Free Token Now'
-                            : effectiveVisitType === 'repeat'
-                              ? 'Sign In & Book Free Repeat Token'
-                              : 'Sign In & Book Free Token'
-                          : hasDoctorUpi && payChoice === 'upi'
+                            ? 'Book Token Now'
+                            : 'Continue & Book Token'
+                          : effectiveFee === 0
                             ? user
                               ? effectiveVisitType === 'repeat'
-                                ? `Pay via UPI & Book Repeat · ${inr(effectiveFee)}`
-                                : `Pay via UPI & Book Token · ${inr(effectiveFee)}`
-                              : `Continue to UPI Payment · ${inr(effectiveFee)}`
-                            : user
-                              ? effectiveVisitType === 'repeat'
-                                ? `Book Repeat Token Now · ${inr(effectiveFee)} at clinic`
-                                : `Book Token Now · ${inr(effectiveFee)} at clinic`
-                              : `Book Token Now · ${inr(effectiveFee)}`}
+                                ? 'Book Free Repeat Token'
+                                : 'Book Free Token Now'
+                              : effectiveVisitType === 'repeat'
+                                ? 'Sign In & Book Free Repeat Token'
+                                : 'Sign In & Book Free Token'
+                            : hasDoctorUpi && payChoice === 'upi'
+                              ? user
+                                ? effectiveVisitType === 'repeat'
+                                  ? `Pay via UPI & Book Repeat · ${inr(effectiveFee)}`
+                                  : `Pay via UPI & Book Token · ${inr(effectiveFee)}`
+                                : `Continue to UPI Payment · ${inr(effectiveFee)}`
+                              : user
+                                ? effectiveVisitType === 'repeat'
+                                  ? `Book Repeat Token Now · ${inr(effectiveFee)} at clinic`
+                                  : `Book Token Now · ${inr(effectiveFee)} at clinic`
+                                : `Book Token Now · ${inr(effectiveFee)}`}
                 </span>
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/40 bg-white/15">
                   <ChevronRight className="h-4.5 w-4.5 text-white" />
                 </span>
               </button>
             </div>
+              </>
+            )}
           </form>
       </section>
 
@@ -1639,9 +1747,21 @@ export const BookView: React.FC<BookViewProps> = ({
                   sizeClass="h-14 w-14"
                 />
                 <div className="min-w-0">
-                  <h2 className="text-xl font-bold text-[#0b334f] dark:text-[#e6f3f6]">
-                    {clinic.name}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-bold text-[#0b334f] dark:text-[#e6f3f6]">
+                      {clinic.name}
+                    </h2>
+                    {clinicDoctors.length > 0 && (
+                      <DoctorDutyBadge
+                        size="sm"
+                        onDuty={
+                          selectedDoctor
+                            ? isDoctorOnDuty(clinic, selectedDoctor.id)
+                            : isAnyDoctorOnDuty(clinic)
+                        }
+                      />
+                    )}
+                  </div>
                   <p className="mt-0.5 text-sm font-semibold text-[#29516b] dark:text-[#b6d7e2]">
                     {selectedDoctor?.name || clinic.doctor || 'Doctors coming soon'}
                   </p>
@@ -1768,6 +1888,148 @@ export const BookView: React.FC<BookViewProps> = ({
           />
         </Suspense>
       )}
+
+      {clinic && ratingsModalOpen && (
+        <Suspense fallback={null}>
+          <ClinicRatingsModal
+            open={ratingsModalOpen}
+            clinic={clinic}
+            initialDoctorId={ratingsDoctorId}
+            onClose={() => setRatingsModalOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Option 2: Automatic registration / quick password prompt for signed-out patients */}
+      <Modal
+        open={option2PwdOpen}
+        onClose={option2PwdBusy ? () => {} : () => setOption2PwdOpen(false)}
+        title="Create password to book"
+        subtitle={`${name.trim()} · ${phone.trim()}`}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const cleanPhone = phone.trim();
+            if (!/^\d{10}$/.test(cleanPhone)) {
+              setOption2PwdError('Enter a valid 10-digit mobile number.');
+              return;
+            }
+            if (option2Pwd.length < 6) {
+              setOption2PwdError('Create a password with at least 6 characters.');
+              return;
+            }
+            setOption2PwdBusy(true);
+            setOption2PwdError('');
+            try {
+              let authUser: User | null = null;
+              let isNewAccount = false;
+              try {
+                authUser = await registerWithMobilePassword(cleanPhone, option2Pwd, name.trim());
+                isNewAccount = true;
+              } catch (regErr) {
+                const code = getAuthErrorCode(regErr);
+                if (code === 'auth/email-already-in-use') {
+                  try {
+                    authUser = await signInWithMobilePassword(cleanPhone, option2Pwd);
+                  } catch (signInErr) {
+                    const signInCode = getAuthErrorCode(signInErr);
+                    if (
+                      signInCode === 'auth/invalid-credential' ||
+                      signInCode === 'auth/wrong-password'
+                    ) {
+                      setOption2PwdError(
+                        'This mobile number is already registered. Please enter your existing password to book.'
+                      );
+                    } else {
+                      setOption2PwdError(describeAuthError(signInErr).message);
+                    }
+                    return;
+                  }
+                } else {
+                  setOption2PwdError(describeAuthError(regErr).message);
+                  return;
+                }
+              }
+              if (authUser) {
+                setOption2PwdOpen(false);
+                setOption2Pwd('');
+                setOption2ShowPwd(false);
+                if (isNewAccount) {
+                  onToast('Account created & registered automatically!');
+                }
+                await bookToken(authUser, null);
+              }
+            } finally {
+              setOption2PwdBusy(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <p className="text-xs leading-relaxed text-[#4f6d70] dark:text-[#96b4b7]">
+            First-time user? Enter a password below and your account will be registered automatically for <strong>{phone.trim()}</strong>. Already registered? Enter your existing password to continue booking.
+          </p>
+
+          <div>
+            <label
+              htmlFor="opt2-pwd"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#0b334f] dark:text-[#d6ebf3]"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-[#0f7b7b] dark:text-[#5ccbc6]" />
+              Password (min 6 characters)
+            </label>
+            <div className="relative">
+              <input
+                id="opt2-pwd"
+                type={option2ShowPwd ? 'text' : 'password'}
+                autoComplete="new-password"
+                autoFocus
+                required
+                minLength={6}
+                value={option2Pwd}
+                onChange={(e) => {
+                  setOption2Pwd(e.target.value);
+                  if (option2PwdError) setOption2PwdError('');
+                }}
+                placeholder="Create or enter your password"
+                className="input-3d w-full rounded-xl py-2.5 pr-10 pl-3.5 text-sm text-[#0b334f] placeholder:text-[#7a9ab0] dark:text-[#e6f3f6]"
+              />
+              <button
+                type="button"
+                aria-label={option2ShowPwd ? 'Hide password' : 'Show password'}
+                onClick={() => setOption2ShowPwd((v) => !v)}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#566d6f] hover:text-[#0b334f] dark:text-[#8ea8aa] dark:hover:text-[#e6f1f1]"
+              >
+                {option2ShowPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            {option2PwdError && (
+              <p className="mt-1.5 text-xs font-semibold text-[#c0392b] dark:text-[#f59a91]">
+                {option2PwdError}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={option2PwdBusy}
+              onClick={() => setOption2PwdOpen(false)}
+              className="btn-3d-surface rounded-xl px-4 py-2 text-sm font-medium text-[#395254] dark:text-[#b6cbcd]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={option2PwdBusy}
+              className="btn-3d-teal rounded-xl px-5 py-2 text-sm font-bold disabled:opacity-60"
+            >
+              {option2PwdBusy ? 'Please wait…' : 'Register & Book Token'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

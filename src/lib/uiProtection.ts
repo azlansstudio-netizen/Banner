@@ -48,6 +48,7 @@ export function installUiCopyProtection(): void {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (typeof e.key !== 'string') return;
     const key = e.key.toLowerCase();
     const ctrlOrMeta = e.ctrlKey || e.metaKey;
 

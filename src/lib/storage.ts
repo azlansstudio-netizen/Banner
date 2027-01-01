@@ -1,4 +1,5 @@
 import {
+  BookingOption,
   Clinic,
   ClinicDatabase,
   ClinicDoctor,
@@ -269,7 +270,8 @@ export const patientsForClinic = (db: ClinicDatabase, clinicId: string): Patient
     .slice()
     .sort((a, b) => a.created - b.created)
     .forEach((t) => {
-      map[t.phone] = {
+      const key = t.phone || `tok:${t.id}`;
+      map[key] = {
         phone: t.phone,
         name: t.name,
         age: t.age,
@@ -280,6 +282,7 @@ export const patientsForClinic = (db: ClinicDatabase, clinicId: string): Patient
   db.records
     .filter((r) => r.clinic === clinicId)
     .forEach((r) => {
+      if (!r.phone) return;
       if (!map[r.phone]) {
         map[r.phone] = { phone: r.phone, name: r.name, age: '', gender: '', visits: 0 };
       }
@@ -287,6 +290,10 @@ export const patientsForClinic = (db: ClinicDatabase, clinicId: string): Patient
     });
   return Object.values(map);
 };
+
+export function getClinicBookingOption(clinic?: Clinic | null): BookingOption {
+  return clinic?.bookingOption === 'option2' ? 'option2' : 'option1';
+}
 
 export function addSampleDataToClinic(db: ClinicDatabase, clinicId: string): ClinicDatabase {
   const c = getClinic(db, clinicId);
@@ -586,3 +593,15 @@ export function clinicSlotKey(
   return dk ? `${clinicId}|${date}|${session}|${dk}` : `${clinicId}|${date}|${session}`;
 }
 
+export function isDoctorOnDuty(clinic?: Clinic | null, doctorId?: string | null): boolean {
+  if (!clinic?.doctorDuty) return false;
+  const key = normalizeDoctorKey(doctorId) || 'primary';
+  return clinic.doctorDuty[key] === true;
+}
+
+export function isAnyDoctorOnDuty(clinic?: Clinic | null): boolean {
+  if (!clinic?.doctorDuty) return false;
+  const docs = getClinicDoctors(clinic);
+  if (docs.length === 0) return false;
+  return docs.some((d) => isDoctorOnDuty(clinic, d.id));
+}

@@ -15,8 +15,10 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  BookingOption,
   Clinic,
   ClinicDoctor,
+  ClinicDoctorRating,
   ClinicHoliday,
   ClinicLabTest,
   ConsultationRecord,
@@ -34,6 +36,7 @@ import {
   PaymentState,
   PlanKey,
   PLANS,
+  RatingTickLevel,
   SessionKey,
   StaffMember,
   StaffRole,
@@ -56,6 +59,7 @@ import {
   today,
   uid,
 } from './storage';
+import { computeScoreFromTicks } from './ratings';
 import {
   auth,
   db,
@@ -119,6 +123,18 @@ export function mapClinicDoc(id: string, data: Record<string, unknown>): CloudCl
     doctors: Array.isArray(data.doctors)
       ? sanitizeClinicDoctors(data.doctors as ClinicDoctor[])
       : [],
+    doctorDuty:
+      data.doctorDuty && typeof data.doctorDuty === 'object' && !Array.isArray(data.doctorDuty)
+        ? Object.entries(data.doctorDuty as Record<string, unknown>).reduce<Record<string, boolean>>(
+            (acc, [k, v]) => {
+              if (/^[a-zA-Z0-9_-]{1,64}$/.test(k) && typeof v === 'boolean') {
+                acc[k] = v;
+              }
+              return acc;
+            },
+            {}
+          )
+        : {},
     holidays: Array.isArray(data.holidays)
       ? data.holidays
           .filter((h): h is Record<string, unknown> => Boolean(h && typeof h === 'object'))
@@ -133,6 +149,7 @@ export function mapClinicDoc(id: string, data: Record<string, unknown>): CloudCl
     repeatDays: typeof data.repeatDays === 'number' ? data.repeatDays : 7,
     repeatFee: typeof data.repeatFee === 'number' ? data.repeatFee : 0,
     upiId: typeof data.upiId === 'string' ? data.upiId.trim() : '',
+    bookingOption: data.bookingOption === 'option2' ? 'option2' : 'option1',
     staff: [],
     stock: [],
   };
@@ -353,6 +370,7 @@ export async function createClinicInCloud(input: {
   repeatDays?: number;
   repeatFee?: number;
   upiId?: string;
+  bookingOption?: BookingOption;
   planName?: string;
   price: number;
   tenureValue: number;
@@ -401,6 +419,7 @@ export async function createClinicInCloud(input: {
         : {}),
       repeatDays: Math.max(0, Math.min(365, Math.round(input.repeatDays ?? 7))),
       repeatFee: Math.max(0, Math.min(100000, Math.round(input.repeatFee ?? 0))),
+      bookingOption: input.bookingOption === 'option2' ? 'option2' : 'option1',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -560,6 +579,38 @@ export async function updateClinicSettings(
   try {
     await updateDoc(doc(db, 'clinics', clinicId), {
       ...payload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `clinics/${clinicId}`);
+  }
+}
+
+export async function updateDoctorDutyCloud(
+  clinicId: string,
+  currentDuty: Record<string, boolean> | undefined,
+  doctorId: string,
+  onDuty: boolean
+): Promise<void> {
+  const key = normalizeDoctorKey(doctorId) || 'primary';
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(key)) {
+    throw new Error('Invalid doctor identifier.');
+  }
+  const nextDuty: Record<string, boolean> = {};
+  if (currentDuty && typeof currentDuty === 'object') {
+    for (const [k, v] of Object.entries(currentDuty)) {
+      if (/^[a-zA-Z0-9_-]{1,64}$/.test(k) && typeof v === 'boolean') {
+        nextDuty[k] = v;
+      }
+    }
+  }
+  nextDuty[key] = Boolean(onDuty);
+  if (Object.keys(nextDuty).length > 25) {
+    throw new Error('Too many doctor status entries.');
+  }
+  try {
+    await updateDoc(doc(db, 'clinics', clinicId), {
+      doctorDuty: nextDuty,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -2691,3 +2742,133 @@ export async function autoRenewWithUpiCloud(input: {
     handleFirestoreError(error, OperationType.WRITE, `upiRequests/${reqId}`);
   }
 }
+
+function sanitizeTicksMap(
+  raw: unknown
+): Record<string, RatingTickLevel> {
+  const out: Record<string, RatingTickLevel> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      /^[a-zA-Z0-9_-]{1,32}$/.test(k) &&
+      (v === 'good' || v === 'ok' || v === 'poor')
+    ) {
+      out[k] = v;
+    }
+    if (Object.keys(out).length >= 10) break;
+  }
+  return out;
+}
+
+export function mapRatingDoc(
+  id: string,
+  data: Record<string, unknown>
+): ClinicDoctorRating {
+  return {
+    id,
+    clinicId: String(data.clinicId || ''),
+    doctorId: String(data.doctorId || 'primary'),
+    doctorName: String(data.doctorName || ''),
+    tokenId: String(data.tokenId || ''),
+    ownerUid: String(data.ownerUid || ''),
+    clinicTicks: sanitizeTicksMap(data.clinicTicks),
+    doctorTicks: sanitizeTicksMap(data.doctorTicks),
+    clinicScore: Number(data.clinicScore || 0),
+    doctorScore: Number(data.doctorScore || 0),
+    feedback: String(data.feedback || ''),
+    visitDate: String(data.visitDate || today()),
+    created: tsToMs(data.createdAt),
+  };
+}
+
+export async function submitVisitRatingCloud(input: {
+  token: TokenBooking;
+  ownerUid: string;
+  doctorName: string;
+  clinicTicks: Record<string, RatingTickLevel>;
+  doctorTicks: Record<string, RatingTickLevel>;
+  feedback: string;
+}): Promise<ClinicDoctorRating> {
+  const cleanClinicTicks = sanitizeTicksMap(input.clinicTicks);
+  const cleanDoctorTicks = sanitizeTicksMap(input.doctorTicks);
+  if (Object.keys(cleanClinicTicks).length === 0) {
+    throw new Error('Please tick at least one clinic rating option.');
+  }
+  if (Object.keys(cleanDoctorTicks).length === 0) {
+    throw new Error('Please tick at least one doctor rating option.');
+  }
+  const clinicScore = computeScoreFromTicks(cleanClinicTicks);
+  const doctorScore = computeScoreFromTicks(cleanDoctorTicks);
+  const doctorId = (normalizeDoctorKey(input.token.doctorId) || 'primary').slice(0, 64);
+  const cleanDoctorName = input.doctorName.trim().slice(0, 120);
+  const cleanFeedback = input.feedback.trim().slice(0, 500);
+  const ratingId = `rate_${input.token.id}`;
+
+  try {
+    await setDoc(doc(db, 'ratings', ratingId), {
+      clinicId: input.token.clinic,
+      doctorId,
+      doctorName: cleanDoctorName,
+      tokenId: input.token.id,
+      ownerUid: input.ownerUid,
+      clinicTicks: cleanClinicTicks,
+      doctorTicks: cleanDoctorTicks,
+      clinicScore,
+      doctorScore,
+      feedback: cleanFeedback,
+      visitDate: input.token.date || today(),
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id: ratingId,
+      clinicId: input.token.clinic,
+      doctorId,
+      doctorName: cleanDoctorName,
+      tokenId: input.token.id,
+      ownerUid: input.ownerUid,
+      clinicTicks: cleanClinicTicks,
+      doctorTicks: cleanDoctorTicks,
+      clinicScore,
+      doctorScore,
+      feedback: cleanFeedback,
+      visitDate: input.token.date || today(),
+      created: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `ratings/${ratingId}`);
+  }
+}
+
+export async function fetchClinicRatingsCloud(
+  clinicId: string,
+  maxItems = 100
+): Promise<ClinicDoctorRating[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'ratings'),
+        where('clinicId', '==', clinicId),
+        limit(maxItems)
+      )
+    );
+    return snap.docs
+      .map((d) => mapRatingDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.created - a.created);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAllRatingsCloud(
+  maxItems = 250
+): Promise<ClinicDoctorRating[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'ratings'), limit(maxItems)));
+    return snap.docs
+      .map((d) => mapRatingDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.created - a.created);
+  } catch {
+    return [];
+  }
+}
+
