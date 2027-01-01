@@ -479,6 +479,75 @@
   animation: guideThemePulse 2s ease-in-out infinite;
 }
 
+/* ---------- Seamless 8.0s Small Peeking 3D Doctor Mascot (9-Frame Sprite) ---------- */
+/* Sequence: hidden -> eyes peek -> rise -> smile & raise finger -> point (hold ~2.1s) -> duck -> wait ~2.2s -> repeat */
+@keyframes peekingMascotFrame {
+  0%, 9%    { background-position-x: 0%; }      /* f_03: lowest peek */
+  9%, 15%   { background-position-x: 12.5%; }   /* f_02: rising peek */
+  15%, 21%  { background-position-x: 25%; }     /* f_04: higher peek */
+  21%, 28%  { background-position-x: 37.5%; }   /* f_05: smile + finger up */
+  28%, 35%  { background-position-x: 50%; }     /* f_06: happy grin + finger up */
+  35%, 42%  { background-position-x: 62.5%; }   /* f_07: pointing down */
+  42%, 50%  { background-position-x: 75%; }     /* f_08: holding point */
+  50%, 58%  { background-position-x: 87.5%; }   /* f_00: smile & point + ID badge */
+  58%, 64%  { background-position-x: 100%; }    /* f_01: look down at input */
+  64%, 69%  { background-position-x: 12.5%; }   /* f_02: ducking down */
+  69%, 100% { background-position-x: 0%; }      /* f_03: hidden/tuck */
+}
+
+@keyframes peekingMascotBodyVisibility {
+  0%, 2% {
+    transform: translate3d(0, 102%, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  7%, 71% {
+    transform: translate3d(0, 0%, 0);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.78, 0.15);
+  }
+  77%, 100% {
+    transform: translate3d(0, 102%, 0);
+  }
+}
+
+@keyframes peekingMascotHandsVisibility {
+  0%, 5% {
+    opacity: 0;
+    transform: translate3d(0, 40%, 0);
+    animation-timing-function: ease-out;
+  }
+  8%, 70% {
+    opacity: 1;
+    transform: translate3d(0, 0%, 0);
+    animation-timing-function: ease-in;
+  }
+  74%, 100% {
+    opacity: 0;
+    transform: translate3d(0, 40%, 0);
+  }
+}
+
+.peeking-mascot-body-sprite {
+  background-image: url('/assets/peeking-mascot-body.webp');
+  background-repeat: no-repeat;
+  background-size: 900% 100%;
+  background-position: 0% 0%;
+  will-change: transform, background-position;
+  animation:
+    peekingMascotFrame 8s steps(1, end) infinite,
+    peekingMascotBodyVisibility 8s infinite both;
+}
+
+.peeking-mascot-hands-sprite {
+  background-image: url('/assets/peeking-mascot-hands.webp');
+  background-repeat: no-repeat;
+  background-size: 900% 100%;
+  background-position: 0% 0%;
+  will-change: transform, opacity, background-position;
+  animation:
+    peekingMascotFrame 8s steps(1, end) infinite,
+    peekingMascotHandsVisibility 8s infinite both;
+}
+
 @media print {
   body {
     background: #fff !important;

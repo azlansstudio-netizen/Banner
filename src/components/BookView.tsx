@@ -732,49 +732,64 @@ export const BookView: React.FC<BookViewProps> = ({
           )}
 
           <form onSubmit={handleContinue} className="space-y-4">
-            {/* Attractive Searchable Clinic Selector (starts empty with "Search clinic") */}
+            {/* Attractive Searchable Clinic Selector (stationary search bar with peeking 3D doctor) */}
             <div ref={clinicPickerRef} className="relative">
-              <label
-                htmlFor="book-clinic-search"
-                className="mb-1.5 flex items-center justify-between gap-2 text-xs font-bold text-[#0b334f] dark:text-[#d6ebf3] sm:text-sm"
+              <div
+                className={`mb-1.5 flex items-center justify-end gap-2 text-xs font-bold text-[#0b334f] dark:text-[#d6ebf3] sm:text-sm ${
+                  !clinic && !clinicDropdownOpen && clinicSearch.trim().length === 0
+                    ? 'mt-14 sm:mt-16'
+                    : ''
+                }`}
               >
-                <span className="flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-[#0b5678] dark:text-[#5ccbc6]" />
-                  <span>{t('selectClinic')}</span>
-                </span>
                 <span className="text-[11px] font-semibold text-[#0a8d96] dark:text-[#5ccbc6]">
                   {activeClinics.length} clinic{activeClinics.length === 1 ? '' : 's'} available
                 </span>
-              </label>
+              </div>
 
-              <div
-                className={`input-3d relative flex items-center overflow-hidden rounded-full ${
-                  activeGuideStep === 'clinic' ? 'guide-glow-theme' : ''
-                }`}
-              >
-                <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
-                  <Search className="h-4.5 w-4.5" />
-                </span>
-                <input
-                  ref={clinicInputRef}
-                  id="book-clinic-search"
-                  type="text"
-                  autoComplete="off"
-                  value={clinicDropdownOpen ? clinicSearch : clinic ? clinic.name : clinicSearch}
-                  onFocus={() => {
-                    if (clinicSearch.trim().length > 0) setClinicDropdownOpen(true);
-                  }}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setClinicSearch(val);
-                    setClinicDropdownOpen(val.trim().length > 0);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') setClinicDropdownOpen(false);
-                  }}
-                  placeholder="Type starting letters of clinic name…"
-                  className="w-full bg-transparent py-2.5 pr-12 pl-3.5 text-sm font-semibold text-[#0b334f] placeholder:font-normal placeholder:text-[#7a9ab0] focus:outline-none dark:text-[#e6f3f6] dark:placeholder:text-[#688796]"
-                />
+              <div className="relative">
+                {/* Small peeking 3D doctor mascot: body slides behind bar, hands grip/point over top rim */}
+                {!clinic && !clinicDropdownOpen && clinicSearch.trim().length === 0 && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-[calc(100%-1px)] left-4 z-0 aspect-[160/161] w-[88px] overflow-hidden select-none sm:left-6 sm:w-[100px]"
+                    >
+                      <div className="peeking-mascot-body-sprite h-full w-full" />
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-[1px] left-4 z-20 aspect-[160/22] w-[88px] select-none sm:left-6 sm:w-[100px]"
+                    >
+                      <div className="peeking-mascot-hands-sprite h-full w-full" />
+                    </div>
+                  </>
+                )}
+
+                <div className="input-3d relative z-10 flex items-center overflow-hidden rounded-full">
+                  <span className="input-icon-well flex h-11 w-11 shrink-0 items-center justify-center text-[#0b5678] dark:text-[#5ccbc6]">
+                    <Search className="h-4.5 w-4.5" />
+                  </span>
+                  <input
+                    ref={clinicInputRef}
+                    id="book-clinic-search"
+                    aria-label={t('selectClinic')}
+                    type="text"
+                    autoComplete="off"
+                    value={clinicDropdownOpen ? clinicSearch : clinic ? clinic.name : clinicSearch}
+                    onFocus={() => {
+                      if (clinicSearch.trim().length > 0) setClinicDropdownOpen(true);
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setClinicSearch(val);
+                      setClinicDropdownOpen(val.trim().length > 0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setClinicDropdownOpen(false);
+                    }}
+                    placeholder="Type starting letters of clinic name…"
+                    className="w-full bg-transparent py-2.5 pr-12 pl-3.5 text-sm font-semibold text-[#0b334f] placeholder:font-normal placeholder:text-[#7a9ab0] focus:outline-none dark:text-[#e6f3f6] dark:placeholder:text-[#688796]"
+                  />
                 {(clinic || clinicSearch) && (
                   <div className="absolute right-2 flex items-center">
                     <button
@@ -792,6 +807,7 @@ export const BookView: React.FC<BookViewProps> = ({
                     </button>
                   </div>
                 )}
+                </div>
               </div>
 
               {/* Selected clinic highlight pill when chosen and dropdown closed */}
